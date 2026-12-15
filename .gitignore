@@ -1,0 +1,23 @@
+# Local builds and generated artifacts
+.build/
+dist/
+DerivedData/
+*.app/
+*.dmg
+*.zip
+*.dSYM/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+__pycache__/
+
+# Never commit credentials or local clipboard archives
+.env
+.env.*
+*.p12
+*.p8
+*.pem
+*.key
+*.clip
+credentials/
+github-auth.txt

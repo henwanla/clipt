@@ -1,0 +1,149 @@
+import Foundation
+
+enum Category: String, CaseIterable {
+    case all = "全部", favorites = "收藏", text = "文本", link = "链接", image = "图片", files = "文件"
+
+    var icon: String {
+        switch self {
+        case .all: return "square.stack"
+        case .favorites: return "star.fill"
+        case .text: return "text.alignleft"
+        case .link: return "link"
+        case .image: return "photo"
+        case .files: return "folder.fill"
+        }
+    }
+}
+
+enum Payload: Codable, Equatable {
+    case text(String)
+    case image(bytes: Data, isPNG: Bool, width: Int, height: Int)
+    case files([URL])
+
+    var cost: Int {
+        switch self {
+        case .text(let s): return s.utf8.count
+        case .image(let data, _, _, _): return data.count
+        case .files(let urls): return urls.reduce(0) { $0 + $1.absoluteString.utf8.count }
+        }
+    }
+
+    var category: Category {
+        switch self {
+        case .text(let s):
+            // Avoid parsing an entire source file as a URL.
+            if s.utf8.count < 8192, s.lowercased().hasPrefix("http"),
+               !s.contains(where: { $0.isWhitespace }), let url = URL(string: s),
+               ["http", "https"].contains(url.scheme?.lowercased()), !(url.host ?? "").isEmpty { return .link }
+            return .text
+        case .image: return .image
+        case .files: return .files
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .text(let s):
+            let line = s.prefix(240).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+            return line.isEmpty ? "空白字符" : line
+        case .image(_, let png, let w, let h): return "\(png ? "PNG" : "TIFF") 图片  ·  \(w) × \(h)"
+        case .files(let urls):
+            let first = urls.first?.lastPathComponent ?? "文件"
+            return urls.count > 1 ? "\(first) 等 \(urls.count) 个文件" : first
+        }
+    }
+
+    var searchText: String {
+        switch self {
+        case .text(let s): return s
+        case .files(let files): return files.map(\.path).joined(separator: "\n")
+        case .image: return summary
+        }
+    }
+}
+
+struct Clip: Identifiable, Codable {
+    let id: UUID
+    let payload: Payload
+    var source: String
+    var date: Date
+    var favorite: Bool
+
+    init(_ payload: Payload, source: String, date: Date = Date()) {
+        self.id = UUID()
+        self.payload = payload
+        self.source = source
+        self.date = date
+        self.favorite = false
+    }
+
+    func matches(_ category: Category, terms: [String]) -> Bool {
+        guard category == .all || (category == .favorites ? favorite : payload.category == category) else { return false }
+        if terms.isEmpty { return true }
+        let body = payload.searchText
+        return terms.allSatisfy { term in
+            source.localizedCaseInsensitiveContains(term) || body.localizedCaseInsensitiveContains(term)
+        }
+    }
+}
+
+struct History {
+    static let maxItems = 200
+    static let byteBudget = 64 * 1024 * 1024
+    static let maxSingle = 16 * 1024 * 1024
+    private(set) var items: [Clip]
+
+    init(_ saved: [Clip] = []) {
+        items = saved.sorted { $0.date > $1.date }
+    }
+
+    // A repeat keeps the same id and favorite status, including when clicked in the panel.
+    @discardableResult
+    mutating func record(_ payload: Payload, from source: String, now: Date = Date()) -> Bool {
+        let bytes = payload.cost
+        guard bytes > 0, bytes <= Self.maxSingle else { return false }
+        var next = items
+        if let index = next.firstIndex(where: { $0.payload == payload }) {
+            var entry = next.remove(at: index)
+            entry.date = now
+            entry.source = source
+            next.insert(entry, at: 0)
+        } else {
+            var total = next.reduce(bytes) { $0 + $1.payload.cost }
+            while next.count >= Self.maxItems || total > Self.byteBudget {
+                guard let i = next.lastIndex(where: { !$0.favorite }) else { return false }
+                total -= next.remove(at: i).payload.cost
+            }
+            next.insert(Clip(payload, source: source, date: now), at: 0)
+        }
+        items = next
+        return true
+    }
+
+    mutating func toggleFavorite(_ id: UUID) {
+        if let i = items.firstIndex(where: { $0.id == id }) { items[i].favorite.toggle() }
+    }
+
+    mutating func delete(_ id: UUID) { items.removeAll { $0.id == id } }
+    mutating func clear(keepFavorites: Bool) { items.removeAll { !keepFavorites || !$0.favorite } }
+
+    func results(category: Category, query: String) -> [Clip] {
+        let terms = query.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        return items.filter { $0.matches(category, terms: terms) }
+    }
+}
+
+enum Privacy {
+    private static let ignored: Set<String> = [
+        "org.nspasteboard.TransientType", "org.nspasteboard.ConcealedType",
+        "org.nspasteboard.AutoGeneratedType", "com.agilebits.onepassword",
+        "com.typeit4me.clipping", "de.petermaurer.TransientPasteboardType",
+        "Pasteboard generator type", "com.apple.is-remote-clipboard-private",
+        "com.apple.pasteboard.promised-file-url"
+    ]
+    private static let managers = ["com.agilebits.", "com.1password.", "com.bitwarden.",
+                                   "com.apple.Passwords", "org.keepassxc.", "com.dashlane.", "com.lastpass."]
+    static func shouldSkip(types: Set<String>, bundle: String) -> Bool {
+        !types.isDisjoint(with: ignored) || managers.contains { bundle.lowercased().hasPrefix($0.lowercased()) }
+    }
+}
