@@ -98,7 +98,14 @@ import Carbon.HIToolbox
         }
         check(Privacy.shouldSkip(types: [], bundle: "com.apple.Passwords"), "password manager exclusion")
         check(!Privacy.shouldSkip(types: ["public.png"], bundle: "test.editor"), "ordinary data")
-        print("Privacy markers OK")
+        check(Privacy.excluded("COM.EXAMPLE.EDITOR", by: ["com.example.editor": "Demo"]), "case-insensitive app ID")
+        check(!Privacy.excluded("com.example.editor.pro", by: ["com.example.editor": "Demo"]), "different app")
+        check(Privacy.sensitive("验证码：314159"), "labeled code")
+        check(Privacy.sensitive("password = example-only"), "labeled password")
+        check(Privacy.sensitive("Authorization: Bearer " + String(repeating: "a", count: 22)), "auth marker")
+        check(!Privacy.sensitive("order: 314159"), "normal numbers")
+        check(!Privacy.sensitive("Password reset help"), "ordinary text")
+        print("Privacy markers, exclusions and text rules OK")
     }
 
     static func storage() throws {

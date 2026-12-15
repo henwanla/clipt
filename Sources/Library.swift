@@ -65,6 +65,13 @@ final class Library: ObservableObject {
     @Published var category: Category = .all { didSet { if category != oldValue { updateResults(reset: true) } } }
     @Published private(set) var results: [Clip] = []
     @Published var selection: UUID?
+    @Published var filterSensitive = !UserDefaults.standard.bool(forKey: "allowSensitiveText") {
+        didSet { prefs.set(!filterSensitive, forKey: "allowSensitiveText") }
+    }
+    @Published var exclusions = UserDefaults.standard.dictionary(forKey: "excludedApps") as? [String: String] ?? [:] {
+        didSet { prefs.set(exclusions, forKey: "excludedApps") }
+    }
+    private var foregroundID = ""
     @Published var paused = false
     @Published var wantsPersistence = true
     @Published var wantsPaste = true
@@ -133,6 +140,7 @@ final class Library: ObservableObject {
         guard active && !paused else { return }
         // Never import the user's pre-launch or paused clipboard.
         lastChange = NSPasteboard.general.changeCount
+        foregroundID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         listening = true
         timer?.invalidate()
         let polling = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in self?.poll() }
@@ -159,6 +167,14 @@ final class Library: ObservableObject {
         onStatus()
     }
 
+    // If focus changes between a copy and the next tick, discard changes from the excluded app.
+    func foregroundChanged(to id: String) {
+        if listening && Privacy.excluded(foregroundID, by: exclusions) {
+            lastChange = NSPasteboard.general.changeCount
+        }
+        foregroundID = id
+    }
+
     func poll() {
         guard listening, !paused else { return }
         let board = NSPasteboard.general
@@ -166,10 +182,13 @@ final class Library: ObservableObject {
         guard change != lastChange else { return }
         lastChange = change
         let app = NSWorkspace.shared.frontmostApplication
-        let read = Board.read(board, bundle: app?.bundleIdentifier ?? "")
+        let bundle = app?.bundleIdentifier ?? ""
+        guard !Privacy.excluded(bundle, by: exclusions), !Privacy.excluded(foregroundID, by: exclusions) else { return }
+        let read = Board.read(board, bundle: bundle)
         guard board.changeCount == change, listening else { return }
         switch read {
         case .value(let payload):
+            if filterSensitive, case .text(let text) = payload, Privacy.sensitive(text) { return }
             if history.record(payload, from: app?.localizedName ?? L("系统")) { saveChange() }
             else { notify(L("记录过大或收藏已满，未收录")) }
         case .tooLarge: notify(L("单条超过 16 MB，未收录"))

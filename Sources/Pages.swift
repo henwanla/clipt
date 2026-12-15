@@ -76,6 +76,8 @@ struct Options: View {
                     option(L("登录时启动"), note: L("建议先将拾贴移到「应用程序」。"), enabled: model.launchAtLogin, action: model.toggleLogin)
                     option(L("暂停记录"), note: L("暂停期间的内容不会在恢复后补录。"), enabled: model.paused, action: model.togglePause)
                     Divider()
+                    PrivacyOptions(model: model)
+                    Divider()
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(L("本机历史 · %d 项，已收藏 %d 项", model.count, model.favoriteCount)).fontWeight(.medium)

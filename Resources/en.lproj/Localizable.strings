@@ -106,3 +106,9 @@
 "仅预览前 16,000 字符，复制时保留全文。" = "Preview limited to 16,000 characters. Copy includes everything.";
 "删除记录  ⌘⌫" = "Delete item  ⌘⌫";
 "切换收藏  ⌘P" = "Toggle favorite  ⌘P";
+"敏感内容过滤" = "Filter sensitive text";
+"跳过常见密钥、带标签的密码和验证码。不能保证全部识别。" = "Skip likely keys, labeled passwords and codes. Not foolproof.";
+"不记录这些应用" = "Excluded apps";
+"添加运行中的应用" = "Add running app";
+"移除" = "Remove";
+"根据复制时的前台应用判断；不删除已有记录。" = "Uses the foreground app. Existing history is unchanged.";

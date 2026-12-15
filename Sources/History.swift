@@ -149,3 +149,23 @@ enum Privacy {
         !types.isDisjoint(with: ignored) || managers.contains { bundle.lowercased().hasPrefix($0.lowercased()) }
     }
 }
+
+extension Privacy {
+    // These are best-effort hints, not a guarantee. Never log the input or matched ranges.
+    private static let patterns = [
+        #"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----"#,
+        #"\b(?:github_pat_[A-Za-z0-9_]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|AKIA[A-Z0-9]{16})\b"#,
+        #"(?i)\bbearer[ \t]+[A-Za-z0-9_=.+/~-]{12,}"#,
+        #"(?i)(?:\b(?:password|passwd|access[_-]?token|api[_-]?key|client[_-]?secret|secret[_-]?key)\b|密码|密碼|密钥)[\"'\s]{0,8}[:=：][\s\"']{0,8}[^\s,;\"']{3,}"#,
+        #"(?i)(?:验证码|驗證碼|認証コード|verification code|one.time code|\botp\b)[^0-9\r\n]{0,18}[0-9]{4,8}\b"#
+    ].map { try! NSRegularExpression(pattern: $0) }
+
+    static func sensitive(_ text: String) -> Bool {
+        let range = NSRange(text.startIndex..., in: text)
+        return patterns.contains { $0.firstMatch(in: text, range: range) != nil }
+    }
+
+    static func excluded(_ bundle: String, by list: [String: String]) -> Bool {
+        !bundle.isEmpty && (list[bundle.lowercased()] != nil || shouldSkip(types: [], bundle: bundle))
+    }
+}

@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func frontAppChanged(_ note: Notification) {
         guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        model.foregroundChanged(to: app.bundleIdentifier ?? "")
         generation += 1
         if panel.isVisible && app.processIdentifier != previous?.processIdentifier { hide() }
     }
