@@ -60,7 +60,16 @@ final class Palette: NSPanel {
             library.page = .settings
             return true
         }
+        if library.page == .ocr {
+            if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) && (mods.isEmpty || mods == .option) {
+                if !event.isARepeat { library.sendOCR(copyOnly: mods == .option) }; return true
+            }
+            return false
+        }
         guard library.page == .list || library.page == .detail else { return false }
+        if (code == kVK_Return || code == kVK_ANSI_KeypadEnter) && mods == .shift {
+            if !event.isARepeat, let item = library.selected { library.plain(item) }; return true
+        }
         if mods == .command {
             if library.page == .list, let editor {
                 switch code {
@@ -222,6 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func hide() {
         model.recording = false
+        if model.page == .ocr { model.page = .list }
         if panel.isVisible { panel.orderOut(nil) }
     }
 

@@ -21,6 +21,8 @@ enum Board {
         if let value = board.string(forType: .string), !value.isEmpty {
             return value.utf8.count <= History.maxSingle ? .value(.text(value)) : .tooLarge
         }
+        if types.contains(NSPasteboard.PasteboardType.rtf.rawValue), let rtf = board.data(forType: .rtf),
+           let text = Payload.unformat(rtf) { return .value(.text(text)) }
         for type in [NSPasteboard.PasteboardType.png, .tiff] where types.contains(type.rawValue) {
             guard let data = board.data(forType: type) else { continue }
             if data.count > History.maxSingle { return .tooLarge }

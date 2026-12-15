@@ -5,5 +5,5 @@ python3 Scripts/check_locales.py
 mkdir -p .build/modules
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx14.0" -module-cache-path "$PWD/.build/modules" \
     -framework Carbon -framework Security -framework CryptoKit -framework AppKit \
-    Sources/Localization.swift Sources/History.swift Sources/Vault.swift Sources/Shortcut.swift Tests/Checks.swift -o .build/Checks
+    -framework Vision -framework ImageIO Sources/TextTools.swift Sources/Localization.swift Sources/History.swift Sources/Vault.swift Sources/Shortcut.swift Tests/Checks.swift -o .build/Checks
 .build/Checks

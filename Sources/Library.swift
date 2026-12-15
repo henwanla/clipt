@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-enum Page { case welcome, loading, list, detail, settings, confirmClear }
+enum Page { case welcome, loading, list, detail, ocr, settings, confirmClear }
 
 final class Library: ObservableObject {
     private let prefs = UserDefaults.standard
@@ -82,7 +82,64 @@ final class Library: ObservableObject {
     var onChoose: (Bool, Int) -> Void = { _, _ in }
 
     @Published private(set) var presentation = 0
-    @Published var page: Page = .welcome
+    @Published var page: Page = .welcome {
+        didSet { if oldValue == .ocr && page != .ocr { cancelOCR() } }
+    }
+    @Published private(set) var recognizing = false
+    @Published private(set) var ocrError = ""
+    @Published private(set) var ocrText = ""
+    private var reading: Task<Void, Never>?
+    private var recognitionID = UUID()
+
+    func cancelOCR() {
+        reading?.cancel()
+        reading = nil
+        recognitionID = UUID()
+        recognizing = false
+        ocrText = ""
+        ocrError = ""
+    }
+
+    func recognize(_ clip: Clip) {
+        guard case .image(let bytes, _, _, _) = clip.payload else { return }
+        cancelOCR()
+        let token = recognitionID
+        selection = clip.id
+        page = .ocr
+        recognizing = true
+        reading = Task.detached(priority: .userInitiated) { [weak self] in
+            let output = Result { try LocalOCR.recognize(bytes) }
+            guard !Task.isCancelled else { return }
+            await MainActor.run { [weak self] in
+                guard let self, self.page == .ocr, self.recognitionID == token, self.selection == clip.id else { return }
+                self.recognizing = false
+                switch output {
+                case .success(let text): self.ocrText = text
+                case .failure(LocalOCR.Failure.empty): self.ocrError = L("未识别到文字")
+                case .failure: self.ocrError = L("图片识别失败")
+                }
+            }
+        }
+    }
+
+    func sendOCR(copyOnly: Bool = false) {
+        guard page == .ocr, !ocrText.isEmpty else { return }
+        send(.text(ocrText), copyOnly: copyOnly)
+    }
+
+    func plainTitle(_ clip: Clip) -> String {
+        switch clip.payload {
+        case .files: return pasteEnabled ? L("粘贴文件路径") : L("复制文件路径")
+        case .text: return pasteEnabled ? L("纯文本粘贴") : L("复制纯文本")
+        case .image: return L("识别文字")
+        }
+    }
+
+    func plain(_ clip: Clip) {
+        guard !searching else { return }
+        if let text = clip.payload.plainText { send(.text(text), copyOnly: false) }
+        else { recognize(clip) }
+    }
     @Published var query = "" { didSet { if query != oldValue { updateResults(reset: true) } } }
     @Published var category: Category = .all { didSet { if category != oldValue { updateResults(reset: true) } } }
     @Published private(set) var results: [Clip] = []
@@ -251,6 +308,7 @@ final class Library: ObservableObject {
         if recording { recording = false; return }
         switch page {
         case .confirmClear: page = .settings
+        case .ocr: page = .detail
         case .detail, .settings: page = .list; focusSearch()
         case .list where !query.isEmpty: query = ""; focusSearch()
         default: onClose()
@@ -300,11 +358,15 @@ final class Library: ObservableObject {
 
     func use(_ item: Clip?, copyOnly: Bool = false) {
         guard let item, !searching, results.contains(where: { $0.id == item.id }) else { return }
+        send(item.payload, copyOnly: copyOnly, sourceItem: item)
+    }
+
+    private func send(_ payload: Payload, copyOnly: Bool, sourceItem: Clip? = nil) {
         let board = NSPasteboard.general
-        let ok = Board.write(item.payload, to: board)
+        let ok = Board.write(payload, to: board)
         lastChange = board.changeCount
         guard ok else { notify(L("未能写入系统剪贴板，请重试")); return }
-        if !paused, history.items.first?.id != item.id {
+        if let item = sourceItem, !paused, history.items.first?.id != item.id {
             history.record(item.payload, from: item.source, rule: retention)
             saveChange()
         }
@@ -340,7 +402,7 @@ final class Library: ObservableObject {
             if matches.contains(where: { $0.id == previous }) { self.selection = previous }
             else {
                 self.selection = matches.isEmpty ? nil : matches[min(oldIndex, matches.count - 1)].id
-                if self.page == .detail { self.page = .list; self.focusSearch() }
+                if self.page == .detail || self.page == .ocr { self.page = .list; self.focusSearch() }
             }
         }
         guard !query.isEmpty else {

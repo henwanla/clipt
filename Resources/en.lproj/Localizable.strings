@@ -119,3 +119,12 @@
 "应用并删除 %d 条" = "Apply & delete %d";
 "请输入 1–2000 条、0–3650 天的整数。" = "Enter 1–2000 items and 0–3650 days.";
 "已更新保留规则" = "History limits updated";
+"识别文字" = "Extract text";
+"正在本机识别…" = "Recognizing on this Mac…";
+"未识别到文字" = "No text detected";
+"图片识别失败" = "Could not read the image";
+"识别结果仅供预览，不自动保存。请核对后使用。" = "Not saved to history. Check the text before using it.";
+"纯文本粘贴" = "Paste plain text";
+"复制纯文本" = "Copy plain text";
+"粘贴文件路径" = "Paste file paths";
+"复制文件路径" = "Copy file paths";

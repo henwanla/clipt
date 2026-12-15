@@ -56,6 +56,7 @@ struct RootPanel: View {
             case .welcome: Welcome(model: model)
             case .loading: VStack(spacing: 16) { ProgressView().controlSize(.small); Text(L("正在解锁本机历史…")).foregroundStyle(.secondary) }
             case .list: HistoryPanel(model: model)
+            case .ocr: OCRPanel(model: model)
             case .settings: Options(model: model)
             case .detail: if let item = model.selected { Detail(model: model, clip: item) }
             case .confirmClear: ClearPanel(model: model)
@@ -243,6 +244,7 @@ private struct ClipRow: View {
         .onHover { hover = $0 }
         .contextMenu {
             Button(model.actionTitle) { model.use(clip) }
+            Button(model.plainTitle(clip) + "  ⇧↩") { model.plain(clip) }
             Button(L("仅复制")) { model.use(clip, copyOnly: true) }
             Button(L("预览")) { model.detail(clip) }
             Button(clip.favorite ? L("取消收藏") : L("收藏")) { model.favorite(clip) }

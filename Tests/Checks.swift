@@ -15,6 +15,15 @@ import Carbon.HIToolbox
         retention()
         records()
         privacy()
+        check(Payload.text("  hi\n\tthere").plainText == "  hi\n\tthere", "plain text spacing")
+        check(Payload.files([URL(fileURLWithPath: "/tmp/a b"), URL(fileURLWithPath: "/tmp/二")]).plainText == "/tmp/a b\n/tmp/二", "multifile paths")
+        check(Payload.unformat(Data(#"{\rtf1\ansi{\b Plain} text}"#.utf8)) == "Plain text", "remove RTF styling")
+        check((try? LocalOCR.recognize(Data([0,1,2]))) == nil, "invalid image rejected")
+        if CommandLine.arguments.contains("--vision") {
+            let data = try Data(contentsOf: URL(fileURLWithPath: "Tests/ocr.png"))
+            check(try LocalOCR.recognize(data).uppercased().contains("CLIPT"), "recognize synthetic text locally")
+            print("Local Vision fixture OK")
+        }
         try storage()
         print("OK: \(total) checks passed (offline)")
     }

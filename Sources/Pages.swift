@@ -192,9 +192,43 @@ struct Detail: View {
                 Tool(symbol: "trash", title: L("删除记录  ⌘⌫")) { model.remove(clip) }
                 Tool(symbol: clip.favorite ? "star.fill" : "star", title: L("切换收藏  ⌘P"), color: clip.favorite ? .orange : .secondary) { model.favorite(clip) }
                 Spacer()
+                Button(model.plainTitle(clip) + " ⇧↩") { model.plain(clip) }.controlSize(.small)
                 if model.pasteEnabled { Button(L("仅复制")) { model.use(clip, copyOnly: true) }.buttonStyle(.plain) }
                 Button("\(model.actionTitle)  ↩") { model.use(clip) }.buttonStyle(Primary())
             }.padding(.horizontal, 21).frame(height: 68)
+        }
+    }
+}
+
+struct OCRPanel: View {
+    @ObservedObject var model: Library
+    var body: some View {
+        VStack(spacing: 0) {
+            PageHeader(title: L("识别文字")) { model.escape() }
+            Divider()
+            Group {
+                if model.recognizing {
+                    VStack(spacing: 12) { ProgressView().controlSize(.small); Text(L("正在本机识别…")) }
+                } else if !model.ocrError.isEmpty {
+                    VStack(spacing: 12) {
+                        Text(model.ocrError)
+                        Button(L("重试")) { if let clip = model.selected { model.recognize(clip) } }
+                    }
+                } else {
+                    ScrollView {
+                        Text(verbatim: model.ocrText).font(.system(size: 14, design: .monospaced))
+                            .textSelection(.enabled).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading).padding(16)
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 12)).padding(16)
+            HStack(spacing: 12) {
+                Text(L("识别结果仅供预览，不自动保存。请核对后使用。")).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if model.pasteEnabled { Button(L("仅复制")) { model.sendOCR(copyOnly: true) }.disabled(model.ocrText.isEmpty) }
+                Button(model.actionTitle + "  ↩") { model.sendOCR() }.buttonStyle(Primary())
+                    .disabled(model.ocrText.isEmpty).opacity(model.ocrText.isEmpty ? 0.4 : 1)
+            }.padding(.horizontal, 22).padding(.bottom, 17)
         }
     }
 }

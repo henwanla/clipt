@@ -8,7 +8,7 @@ case "$ARCH" in arm64|x86_64) ;; *) echo '请在 Mac 上运行。' >&2; exit 1 ;
 plutil -lint Resources/Info.plist
 xcrun swiftc -parse-as-library -swift-version 5 -target "$ARCH-apple-macosx14.0" -O -whole-module-optimization \
     -module-cache-path "$PWD/.build/modules" -framework Carbon -framework AppKit -framework ApplicationServices \
-    -framework SwiftUI -framework Security -framework CryptoKit -framework ServiceManagement -framework ImageIO \
+    -framework SwiftUI -framework Security -framework CryptoKit -framework ServiceManagement -framework ImageIO -framework Vision \
     Sources/*.swift -o .build/ClipNest
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 .build/ClipNest "$app/Contents/MacOS/ClipNest"
