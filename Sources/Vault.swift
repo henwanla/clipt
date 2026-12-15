@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Security
+import LocalAuthentication
 
 // One atomic, authenticated file per entry. Never write plaintext to a temporary file.
 struct Vault {
@@ -15,7 +16,7 @@ struct Vault {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
-    static func open() throws -> Vault {
+    static func open(interactive: Bool) throws -> Vault {
         let fm = FileManager.default
         let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         var folder = support.appendingPathComponent("ClipNest/History", isDirectory: true)
@@ -25,10 +26,17 @@ struct Vault {
         var lookup = query
         lookup[kSecReturnData as String] = true
         lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+        // A replaced ad hoc build may no longer be trusted by the previous
+        // Keychain item. Never ask for a password or create a key at launch.
+        if !interactive {
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            lookup[kSecUseAuthenticationContext as String] = context
+        }
         var found: CFTypeRef?
         let result = SecItemCopyMatching(lookup as CFDictionary, &found)
         let key: SymmetricKey
-        if result == errSecItemNotFound {
+        if result == errSecItemNotFound && interactive {
             if fm.fileExists(atPath: folder.path),
                try fm.contentsOfDirectory(atPath: folder.path).contains(where: { $0.hasSuffix(".clip") }) {
                 throw Failure.keyUnavailable // Don't replace a missing key underneath existing entries.
@@ -51,7 +59,7 @@ struct Vault {
 
     private func path(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".clip") }
 
-    func load() throws -> [Clip] {
+    func load(onSize: (UUID, Int) -> Void = { _, _ in }) throws -> [Clip] {
         let urls = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
             .filter { $0.pathExtension == "clip" }
         var clips: [Clip] = []
@@ -60,21 +68,25 @@ struct Vault {
             let info = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
             guard info.isRegularFile == true, info.isSymbolicLink != true,
                   (info.fileSize ?? 0) <= History.maxSingle * 3 else { throw Failure.invalidEntry }
-            let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
-            let plain = try AES.GCM.open(box, using: key)
-            let clip = try decoder.decode(Clip.self, from: plain)
+            let clip = try autoreleasepool {
+                let box = try AES.GCM.SealedBox(combined: Data(contentsOf: url))
+                let plain = try AES.GCM.open(box, using: key)
+                return try decoder.decode(Clip.self, from: plain)
+            }
             guard path(clip.id).lastPathComponent == url.lastPathComponent else { throw Failure.invalidEntry }
+            onSize(clip.id, info.fileSize ?? 0)
             clips.append(clip)
         }
         return clips
     }
 
-    func write(_ item: Clip) throws {
+    func write(_ item: Clip) throws -> Int {
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
         let bytes = try encoder.encode(item)
         guard let encrypted = try AES.GCM.seal(bytes, using: key).combined else { throw Failure.unreadable }
         try encrypted.write(to: path(item.id), options: .atomic)
+        return encrypted.count
     }
 
     func remove(_ id: UUID) throws {
@@ -86,6 +98,8 @@ struct Vault {
 // Only use this object on the app's serial storage queue. A failed operation is retried on next sync.
 final class Archive {
     private var vault: Vault?
+    private var sizes: [UUID: Int] = [:]
+    var diskBytes: Int { sizes.values.reduce(0, +) }
     private var saved = [UUID: Stamp]()
     private struct Stamp: Equatable {
         let date: Date
@@ -95,7 +109,10 @@ final class Archive {
     }
 
     func start(_ vault: Vault) throws -> History {
-        let items = try vault.load()
+        var loadedSizes: [UUID: Int] = [:]
+        let items = try vault.load { loadedSizes[$0] = $1 }
+        sizes = loadedSizes
+        saved.removeAll()
         for item in items { saved[item.id] = Stamp(item) }
         self.vault = vault
         return History(items)
@@ -107,10 +124,34 @@ final class Archive {
         for id in Set(saved.keys).subtracting(ids) {
             try vault.remove(id)
             saved.removeValue(forKey: id)
+            sizes.removeValue(forKey: id)
         }
         for item in history.items where saved[item.id] != Stamp(item) {
-            try vault.write(item)
+            sizes[item.id] = try autoreleasepool { try vault.write(item) }
             saved[item.id] = Stamp(item)
+        }
+    }
+}
+
+// A slow disk must not leave one complete history snapshot queued per copy.
+// One writer drains the newest pending snapshot; stop() still flushes the queue.
+final class PendingHistory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending: History?
+    private var writing = false
+    func submit(_ snapshot: History) -> Bool {
+        lock.withLock {
+            pending = snapshot
+            guard !writing else { return false }
+            writing = true
+            return true
+        }
+    }
+    func next() -> History? {
+        lock.withLock {
+            guard let newest = pending else { writing = false; return nil }
+            pending = nil
+            return newest
         }
     }
 }

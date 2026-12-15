@@ -22,6 +22,9 @@ enum Payload: Codable, Equatable {
     case image(bytes: Data, isPNG: Bool, width: Int, height: Int)
     case files([URL])
 
+    // Keep v1 image archives readable, preserving original JPEG bytes without re-encoding.
+    static func isJPEG(_ data: Data) -> Bool { data.starts(with: [0xff, 0xd8, 0xff]) }
+
     var cost: Int {
         switch self {
         case .text(let s): return s.utf8.count
@@ -48,7 +51,7 @@ enum Payload: Codable, Equatable {
         case .text(let s):
             let line = s.prefix(240).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
             return line.isEmpty ? L("空白字符") : line
-        case .image(_, let png, let w, let h): return L("%@ 图片  ·  %d × %d", png ? "PNG" : "TIFF", w, h)
+        case .image(let bytes, let png, let w, let h): return L("%@ 图片  ·  %d × %d", png ? "PNG" : (Self.isJPEG(bytes) ? "JPEG" : "TIFF"), w, h)
         case .files(let urls):
             let first = urls.first?.lastPathComponent ?? L("文件")
             return urls.count > 1 ? L("%@ 等 %d 个文件", first, urls.count) : first
@@ -92,15 +95,17 @@ struct Clip: Identifiable, Codable {
 struct Retention: Equatable {
     let limit: Int
     let days: Int
+    let budgetMiB: Int
+    var byteBudget: Int { budgetMiB * 1024 * 1024 }
     static let standard = Retention(limit: 200, days: 0)!
-    init?(limit: Int, days: Int) {
-        guard (1...2000).contains(limit), (0...3650).contains(days) else { return nil }
-        self.limit = limit; self.days = days
+    init?(limit: Int, days: Int, budgetMiB: Int = 64) {
+        guard (1...2000).contains(limit), (0...3650).contains(days), [16, 32, 64].contains(budgetMiB) else { return nil }
+        self.limit = limit; self.days = days; self.budgetMiB = budgetMiB
     }
 }
 
 struct History {
-    static let byteBudget = 64 * 1024 * 1024
+    var bytes: Int { items.reduce(0) { $0 + $1.payload.cost } }
     static let maxSingle = 16 * 1024 * 1024
     private(set) var items: [Clip]
 
@@ -113,10 +118,15 @@ struct History {
     mutating func prune(_ rule: Retention, now: Date = Date()) -> Int {
         let before = items.count
         let cutoff = now.addingTimeInterval(-Double(rule.days) * 86400)
-        var slots = max(0, rule.limit - items.lazy.filter(\.favorite).count)
+        let favorites = items.lazy.filter(\.favorite)
+        var slots = max(0, rule.limit - favorites.count)
+        var remaining = rule.byteBudget - favorites.reduce(0) { $0 + $1.payload.cost }
         items = items.filter { clip in
             if clip.favorite { return true }
             guard slots > 0, rule.days == 0 || clip.date > cutoff else { return false }
+            // Evict the oldest non-favorites first, just as record() does.
+            if clip.payload.cost > remaining { slots = 0; return false }
+            remaining -= clip.payload.cost
             slots -= 1
             return true
         }
@@ -136,7 +146,7 @@ struct History {
             next.insert(entry, at: 0)
         } else {
             var total = next.reduce(bytes) { $0 + $1.payload.cost }
-            while next.count >= rule.limit || total > Self.byteBudget {
+            while next.count >= rule.limit || total > rule.byteBudget {
                 guard let i = next.lastIndex(where: { !$0.favorite }) else { return false }
                 total -= next.remove(at: i).payload.cost
             }

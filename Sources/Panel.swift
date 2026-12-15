@@ -52,16 +52,21 @@ struct RootPanel: View {
         ZStack {
             Color(nsColor: .windowBackgroundColor)
             LinearGradient(colors: [.pine.opacity(0.045), .clear], startPoint: .topLeading, endPoint: .center)
-            switch model.page {
-            case .welcome: Welcome(model: model)
-            case .loading: VStack(spacing: 16) { ProgressView().controlSize(.small); Text(L("正在解锁本机历史…")).foregroundStyle(.secondary) }
-            case .list: HistoryPanel(model: model)
-            case .ocr: OCRPanel(model: model)
-            case .settings: Options(model: model)
-            case .detail: if let item = model.selected { Detail(model: model, clip: item) }
-            case .confirmClear: ClearPanel(model: model)
+            if model.presented {
+                switch model.page {
+                case .welcome: Welcome(model: model)
+                case .permission(let guide): AccessExplanation(model: model, guide: guide)
+                case .loading: VStack(spacing: 16) { ProgressView().controlSize(.small); Text(L("正在解锁本机历史…")).foregroundStyle(.secondary) }
+                case .list: HistoryPanel(model: model)
+                case .ocr: OCRPanel(model: model)
+                case .settings: Options(model: model)
+                case .detail: if let item = model.selected { Detail(model: model, clip: item) }
+                case .confirmClear: ClearPanel(model: model)
+                }
             }
         }
+        .environment(\.locale, model.language.locale)
+        .id(model.language)
         .frame(width: Self.size.width, height: Self.size.height)
         .font(.system(size: 13))
         .tint(.pine)
@@ -116,8 +121,8 @@ private struct HistoryPanel: View {
                     Tool(symbol: "xmark.circle.fill", title: L("清空搜索  Esc")) { model.query = ""; model.focusSearch() }
                 }
                 HStack(spacing: 3) {
-                    Tool(symbol: model.paused ? "play.circle.fill" : "pause.circle", title: model.paused ? L("继续记录") : L("暂停记录"),
-                         color: model.paused ? .orange : .secondary) { model.togglePause(); model.focusSearch() }
+                    Tool(symbol: model.recordingPaused ? "play.circle.fill" : "pause.circle", title: model.recordingPaused ? L("继续记录") : L("暂停记录"),
+                         color: model.recordingPaused ? .orange : .secondary) { model.togglePause(); model.focusSearch() }
                     Tool(symbol: "gearshape", title: L("设置  ⌘,")) { model.page = .settings }
                     Tool(symbol: "xmark", title: L("收起  Esc")) { model.onClose() }
                 }
@@ -144,11 +149,11 @@ private struct HistoryPanel: View {
                 else { Text(L("%d 项", model.results.count)).monospacedDigit().font(.system(size: 12)).foregroundStyle(.secondary) }
             }.padding(.leading, 15).padding(.trailing, 22).padding(.bottom, 12)
             Divider().padding(.horizontal, 14)
-            if model.paused || !model.storageWarning.isEmpty || (model.shortcutEnabled && !model.shortcutReady) {
-                Button { model.page = .settings } label: {
+            if model.recordingPaused || !model.storageWarning.isEmpty || (model.shortcutEnabled && !model.shortcutReady) {
+                Button { if model.accessPaused { model.togglePause() } else { model.page = .settings } } label: {
                     HStack {
                         Image(systemName: "exclamationmark.circle")
-                        Text(!model.storageWarning.isEmpty ? model.storageWarning : (model.paused ? L("已暂停记录，新复制的内容不会收录") : L("热键不可用，点此重新设置")))
+                        Text(banner)
                         Spacer(); Image(systemName: "chevron.right")
                     }.foregroundStyle(.orange).font(.system(size: 12)).padding(.horizontal, 20).padding(.vertical, 7)
                 }.buttonStyle(.plain)
@@ -158,6 +163,12 @@ private struct HistoryPanel: View {
             Divider()
             footer
         }
+    }
+
+    private var banner: String {
+        if model.accessPaused { return L("剪贴板访问已暂停，点此查看原因并继续") }
+        if !model.storageWarning.isEmpty { return model.storageWarning }
+        return model.paused ? L("已暂停记录，新复制的内容不会收录") : L("热键不可用，点此重新设置")
     }
 
     private var empty: some View {
@@ -171,7 +182,7 @@ private struct HistoryPanel: View {
                 .font(.system(size: 16, weight: .semibold))
             if searching {
                 Button(L("清空搜索")) { model.query = ""; model.focusSearch() }.buttonStyle(.link)
-            } else if model.paused {
+            } else if model.recordingPaused {
                 Button(L("继续记录")) { model.togglePause() }.buttonStyle(.link)
             } else {
                 Text(favorites ? L("选中一条记录，按 ⌘ P 或点击星标。") : L("用 ⌘ C 复制新内容，然后用 %@ 打开拾贴。", model.shortcutEnabled && model.shortcutReady ? model.shortcutName : L("菜单栏图标")))
@@ -231,6 +242,11 @@ private struct ClipRow: View {
                     Spacer(minLength: 2)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }.buttonStyle(.plain)
+            if clip.payload.category == .image || clip.payload.imageFile != nil {
+                Button { model.recognize(clip) } label: {
+                    Label(L("识别文字"), systemImage: "text.viewfinder").font(.caption)
+                }.buttonStyle(.borderless).help(L("识别文字") + "  ⇧↩").accessibilityIdentifier("extract-text")
+            }
             if chosen || hover {
                 Tool(symbol: "eye", title: L("预览  ⌘Y")) { model.detail(clip) }
             }
@@ -244,6 +260,7 @@ private struct ClipRow: View {
         .onHover { hover = $0 }
         .contextMenu {
             Button(model.actionTitle) { model.use(clip) }
+            if clip.payload.imageFile != nil { Button(L("识别文字")) { model.recognize(clip) } }
             Button(model.plainTitle(clip) + "  ⇧↩") { model.plain(clip) }
             Button(L("仅复制")) { model.use(clip, copyOnly: true) }
             Button(L("预览")) { model.detail(clip) }
@@ -280,20 +297,13 @@ struct Picture: View {
     let data: Data
     let small: Bool
     @State private var image: CGImage?
-    private static func thumbnail(_ data: Data, size: Int) async -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                                     kCGImageSourceCreateThumbnailWithTransform: true,
-                                     kCGImageSourceThumbnailMaxPixelSize: size]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary)
-    }
     var body: some View {
         ZStack {
             if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: small ? .fill : .fit) }
             else { Color.clear }
         }.task(id: id) {
-            let result = await Self.thumbnail(data, size: small ? 96 : 1200)
+            let result = await Thumbnails.shared.image(id: id, data: data, small: small)
             if !Task.isCancelled { image = result }
-        }
+        }.onDisappear { image = nil }
     }
 }

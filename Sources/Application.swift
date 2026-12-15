@@ -126,9 +126,10 @@ final class Palette: NSPanel {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let model = Library()
+    private let model: Library
+    init(model: Library = Library()) { self.model = model; super.init() }
     private var status: NSStatusItem!
-    private var panel: Palette!
+    private(set) var panel: Palette!
     private var previous: NSRunningApplication?
     private var generation = 0
     private var flashID = 0
@@ -140,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         panel = Palette(model)
         panel.delegate = self
+        model.onNeedsAttention = { [weak self] in self?.show() }
         model.onClose = { [weak self] in self?.hide() }
         model.onStatus = { [weak self] in self?.updateStatus() }
         model.onChoose = { [weak self] paste, count in self?.deliver(paste, count: count) }
@@ -178,7 +180,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func updateStatus() {
-        let symbol = model.paused ? "pause.circle" : "doc.on.clipboard"
+        panel.title = L("拾贴")
+        panel.setAccessibilityLabel(L("拾贴剪贴板历史"))
+        let symbol = model.recordingPaused ? "pause.circle" : "doc.on.clipboard"
         let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: L("拾贴"))
         icon?.isTemplate = true
         status.button?.image = icon
@@ -205,7 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             item(L("打开拾贴    %@", model.shortcutName), #selector(openHistory))
             if model.isReady {
-                item(model.paused ? L("继续记录") : L("暂停记录"), #selector(pause))
+                item(model.recordingPaused ? L("继续记录") : L("暂停记录"), #selector(pause))
                 item(L("设置…"), #selector(preferences))
             }
             if Updates.shared.available { item(L("检查更新…"), #selector(checkUpdates)) }
@@ -233,8 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func hide() {
-        model.recording = false
-        if model.page == .ocr { model.page = .list }
+        model.close()
         if panel.isVisible { panel.orderOut(nil) }
     }
 
@@ -251,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard paste, let target else { flash(L("已复制")); return }
         AutoPaste.send(to: target, whileValid: { [weak self] in
             guard let self else { return false }
-            return !self.panel.isVisible && self.generation == ticket && NSPasteboard.general.changeCount == count
+            return !self.panel.isVisible && self.generation == ticket && self.model.clipboardChange == count
         }, failed: { [weak self] in self?.flash(L("未自动粘贴")) })
     }
 
@@ -262,6 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 }
 
+#if !CLIPT_UI_TESTS
 @main
 struct ClipNest {
     static func main() {
@@ -272,3 +276,4 @@ struct ClipNest {
         withExtendedLifetime(delegate) { app.run() }
     }
 }
+#endif

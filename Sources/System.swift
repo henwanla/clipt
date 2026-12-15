@@ -4,6 +4,18 @@ import Carbon.HIToolbox
 import ImageIO
 
 enum Board {
+    // Reading the policy does not inspect the clipboard contents. Build with
+    // both the macOS 15.2 command-line SDK and newer SDKs (15.4+ API).
+    static func access(_ board: NSPasteboard) -> ClipboardAccess {
+        guard #available(macOS 15.4, *) else { return .allow }
+        let key = "accessBehavior"
+        guard board.responds(to: NSSelectorFromString(key)), let value = board.value(forKey: key) as? NSNumber,
+              let mode = ClipboardAccess(rawValue: value.intValue) else { return .ask }
+        // Pre-Tahoe systems allow default access without a prompt.
+        if #unavailable(macOS 26), mode == .systemDefault { return .allow }
+        return mode
+    }
+
     enum Read { case skip, tooLarge, unreadable, value(Payload) }
     static func read(_ board: NSPasteboard, bundle: String) -> Read {
         guard let items = board.pasteboardItems, !items.isEmpty else { return .skip }
@@ -17,21 +29,29 @@ enum Board {
             guard urls.count == items.count else { return .unreadable }
             return .value(.files(urls))
         }
-        // Favor plain text if a web selection supplies both a rich preview and a string.
-        if let value = board.string(forType: .string), !value.isEmpty {
+        // An image copied from a browser may also advertise its source URL.
+        // Preserve actual text selections, but do not turn such images into links.
+        let text = board.string(forType: .string)
+        let jpeg = NSPasteboard.PasteboardType("public.jpeg")
+        let images: [NSPasteboard.PasteboardType] = [.png, jpeg, .tiff]
+        let hasImage = images.contains { types.contains($0.rawValue) }
+        if let value = text, !value.isEmpty, !(hasImage && Payload.text(value).category == .link) {
             return value.utf8.count <= History.maxSingle ? .value(.text(value)) : .tooLarge
         }
-        if types.contains(NSPasteboard.PasteboardType.rtf.rawValue), let rtf = board.data(forType: .rtf),
+        if !hasImage, types.contains(NSPasteboard.PasteboardType.rtf.rawValue), let rtf = board.data(forType: .rtf),
            let text = Payload.unformat(rtf) { return .value(.text(text)) }
-        for type in [NSPasteboard.PasteboardType.png, .tiff] where types.contains(type.rawValue) {
+        var oversized = false
+        for type in images where types.contains(type.rawValue) {
             guard let data = board.data(forType: type) else { continue }
-            if data.count > History.maxSingle { return .tooLarge }
+            if data.count > History.maxSingle { oversized = true; continue }
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
                   let w = properties[kCGImagePropertyPixelWidth] as? Int,
                   let h = properties[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { continue }
             return .value(.image(bytes: data, isPNG: type == .png, width: w, height: h))
         }
+        if oversized { return .tooLarge }
+        if let text, !text.isEmpty, text.utf8.count <= History.maxSingle { return .value(.text(text)) }
         if let url = board.string(forType: .URL), !url.isEmpty { return .value(.text(url)) }
         return .skip
     }
@@ -43,7 +63,8 @@ enum Board {
             return board.setString(s, forType: .string)
         case .image(let bytes, let png, _, _):
             board.clearContents()
-            return board.setData(bytes, forType: png ? .png : .tiff)
+            let type: NSPasteboard.PasteboardType = png ? .png : (Payload.isJPEG(bytes) ? .init("public.jpeg") : .tiff)
+            return board.setData(bytes, forType: type)
         case .files(let urls):
             guard !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
             board.clearContents()

@@ -2,20 +2,50 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-enum Page { case welcome, loading, list, detail, ocr, settings, confirmClear }
+enum Page: Equatable { case welcome, permission(AccessGuide), loading, list, detail, ocr, settings, confirmClear }
 
 final class Library: ObservableObject {
     private let prefs = UserDefaults.standard
     private let storage = DispatchQueue(label: "local.clipnest.storage", qos: .utility)
     private let searchQueue = DispatchQueue(label: "local.clipnest.search", qos: .userInitiated)
     private let archive = Archive()
+    private let pending = PendingHistory()
+    private let pasteboard: () -> NSPasteboard
+    private let policy: (NSPasteboard) -> ClipboardAccess
+    private var clipboardConfirmed = false
+    private let buildID = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
+    @Published private(set) var accessPaused = false
+    @Published private(set) var presented = false
+    @Published private(set) var diskBytes = 0
+    @Published var language = AppLanguage.saved {
+        didSet {
+            prefs.set(language.rawValue, forKey: AppLanguage.preference)
+            Translations.shared.select(language)
+            feedback = ""; shortcutError = ""; recording = false
+            onStatus()
+        }
+    }
+    init(pasteboard: @escaping () -> NSPasteboard = { .general },
+         policy: @escaping (NSPasteboard) -> ClipboardAccess = Board.access) {
+        self.pasteboard = pasteboard
+        self.policy = policy
+        wantsPersistence = prefs.bool(forKey: "accepted") && !prefs.bool(forKey: "sessionOnly")
+    }
+    var onNeedsAttention: () -> Void = {}
+    var payloadBytes: Int { history.bytes }
+    var encrypted: Bool { storageReady }
+    var recordingPaused: Bool { paused || accessPaused }
+    var clipboardChange: Int { pasteboard().changeCount }
+    var isAccessDenied: Bool { policy(pasteboard()) == .deny }
+
     private var searchTask: DispatchWorkItem?
     private var history = History()
     private var lastChange = 0
     private var timer: Timer?
     private var maintenance: Timer?
     @Published private(set) var retention = Retention(limit: UserDefaults.standard.integer(forKey: "historyLimit"),
-                                                     days: UserDefaults.standard.integer(forKey: "historyDays")) ?? .standard
+                                                     days: UserDefaults.standard.integer(forKey: "historyDays"),
+                                                     budgetMiB: UserDefaults.standard.object(forKey: "historyMiB") as? Int ?? 64) ?? .standard
 
     func previewRemoval(_ rule: Retention) -> Int {
         var preview = history
@@ -27,6 +57,7 @@ final class Library: ObservableObject {
         retention = rule
         prefs.set(rule.limit, forKey: "historyLimit")
         prefs.set(rule.days, forKey: "historyDays")
+        prefs.set(rule.budgetMiB, forKey: "historyMiB")
         enforceRetention()
         notify(L("已更新保留规则"))
     }
@@ -88,10 +119,20 @@ final class Library: ObservableObject {
     @Published private(set) var recognizing = false
     @Published private(set) var ocrError = ""
     @Published private(set) var ocrText = ""
+    @Published var ocrLanguage = OCRLanguage(rawValue: UserDefaults.standard.string(forKey: "ocrLanguage") ?? "") ?? .automatic {
+        didSet {
+            prefs.set(ocrLanguage.rawValue, forKey: "ocrLanguage")
+            if oldValue != ocrLanguage, page == .ocr, let selected { recognize(selected) }
+        }
+    }
+    @Published private(set) var fastOCR = false
+    private var job: OCRJob?
     private var reading: Task<Void, Never>?
     private var recognitionID = UUID()
 
     func cancelOCR() {
+        job?.cancel(); job = nil
+        fastOCR = false
         reading?.cancel()
         reading = nil
         recognitionID = UUID()
@@ -101,20 +142,37 @@ final class Library: ObservableObject {
     }
 
     func recognize(_ clip: Clip) {
-        guard case .image(let bytes, _, _, _) = clip.payload else { return }
+        guard results.contains(where: { $0.id == clip.id }) else { return }
+        let input: OCRInput
+        if case .image(let bytes, _, _, _) = clip.payload {
+            input = .image(bytes)
+        } else if let file = clip.payload.imageFile {
+            // Authorization applies only to the exact selected file in this
+            // preview. A retry or language change cannot approve a different ID.
+            if page != .permission(.imageFile(clip.id)) && !(page == .ocr && selection == clip.id) {
+                selection = clip.id
+                page = .permission(.imageFile(clip.id))
+                return
+            }
+            input = .approvedFile(file)
+        } else { return }
         cancelOCR()
         let token = recognitionID
         selection = clip.id
         page = .ocr
         recognizing = true
+        let scan = OCRJob(), language = ocrLanguage, id = clip.id
+        job = scan
         reading = Task.detached(priority: .userInitiated) { [weak self] in
-            let output = Result { try LocalOCR.recognize(bytes) }
+            let output = await OCRWorker.shared.read(input, language: language, job: scan)
             guard !Task.isCancelled else { return }
             await MainActor.run { [weak self] in
-                guard let self, self.page == .ocr, self.recognitionID == token, self.selection == clip.id else { return }
-                self.recognizing = false
+                guard let self, self.page == .ocr, self.recognitionID == token, self.selection == id else { return }
+                self.recognizing = false; self.reading = nil; self.job = nil
                 switch output {
-                case .success(let text): self.ocrText = text
+                case .success(let result): self.ocrText = result.text; self.fastOCR = result.fast
+                case .failure(LocalOCR.Failure.tooLarge): self.ocrError = L("图片文件超过 16 MiB，请裁剪后重试。")
+                case .failure(LocalOCR.Failure.unsupported): self.ocrError = L("系统不支持该识别语言，请换一种语言。")
                 case .failure(LocalOCR.Failure.empty): self.ocrError = L("未识别到文字")
                 case .failure: self.ocrError = L("图片识别失败")
                 }
@@ -152,8 +210,11 @@ final class Library: ObservableObject {
     }
     private var foregroundID = ""
     @Published var paused = false
-    @Published var wantsPersistence = true
-    @Published var wantsPaste = true
+    @Published var reviewStorage = false {
+        didSet { prefs.set(!reviewStorage, forKey: "explainedAccessV2") }
+    }
+    @Published var wantsPersistence = false
+    @Published var wantsPaste = false
     @Published var hasPermission = false
     @Published var shortcutReady = true
     @Published var launchAtLogin = false
@@ -162,7 +223,7 @@ final class Library: ObservableObject {
     @Published var searching = false
     @Published var keepFavorites = true
 
-    var accepted: Bool { prefs.bool(forKey: "accepted") }
+    var accepted: Bool { active || prefs.bool(forKey: "explainedAccessV2") }
     var count: Int { history.items.count }
     var favoriteCount: Int { history.items.filter(\.favorite).count }
     var selected: Clip? { results.first { $0.id == selection } }
@@ -170,27 +231,53 @@ final class Library: ObservableObject {
     var actionTitle: String { pasteEnabled ? L("粘贴") : L("复制") }
     var isReady: Bool { active }
 
-    func start() {
-        guard accepted else { return }
+    func start(confirmed: Bool = false) {
+        guard !active, page != .loading else { return }
+        let plan = LaunchPlan(alreadyExplained: accepted, persist: wantsPersistence, justConfirmed: confirmed)
+        guard plan.step != .welcome else { page = .welcome; return }
         if shortcutEnabled { setShortcut(shortcutValue) }
         paused = prefs.bool(forKey: "paused")
         wantsPaste = !prefs.bool(forKey: "copyOnly")
-        wantsPersistence = !prefs.bool(forKey: "sessionOnly")
+        clipboardConfirmed = confirmed
         onStatus()
-        guard wantsPersistence else { finishLoading(History()); return }
+        switch plan.step {
+        case .welcome: break
+        case .session: finishLoading(History())
+        case .explainKeychain: page = .permission(.keychain)
+        case .silentUnlock:
+            // A new ad hoc signature or a previous refusal must never cause
+            // even a background attempt to open the old Keychain item.
+            if !buildID.isEmpty && prefs.string(forKey: "approvedVaultBuild") == buildID {
+                unlock(interactive: false)
+            } else {
+                page = .permission(.keychain); onNeedsAttention()
+            }
+        }
+    }
+
+    private func unlock(interactive: Bool) {
         page = .loading
         storage.async { [weak self] in
             guard let self else { return }
             do {
-                let saved = try self.archive.start(Vault.open())
+                let saved = try self.archive.start(Vault.open(interactive: interactive))
+                let size = self.archive.diskBytes
                 DispatchQueue.main.async {
+                    self.prefs.set(self.buildID, forKey: "approvedVaultBuild")
                     self.storageReady = true
+                    self.diskBytes = size
                     self.finishLoading(saved)
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.storageWarning = L("无法解锁本机历史，当前只在内存中记录。原文件未修改，请检查钥匙串后重启。")
-                    self.finishLoading(History())
+                    self.prefs.removeObject(forKey: "approvedVaultBuild")
+                    if !interactive {
+                        self.page = .permission(.keychain)
+                        self.onNeedsAttention()
+                    } else {
+                        self.storageWarning = L("无法解锁本机历史，当前只在内存中记录。原文件未修改，请检查钥匙串后重启。")
+                        self.finishLoading(History())
+                    }
                 }
             }
         }
@@ -198,9 +285,43 @@ final class Library: ObservableObject {
 
     func consent() {
         guard !accepted else { return }
+        if !prefs.bool(forKey: "accepted") { prefs.set(true, forKey: "copyOnly") }
         prefs.set(!wantsPersistence, forKey: "sessionOnly")
         prefs.set(true, forKey: "accepted")
-        start()
+        prefs.set(true, forKey: "explainedAccessV2")
+        start(confirmed: true)
+    }
+
+    func confirmPermission(_ guide: AccessGuide) {
+        guard page == .permission(guide) else { return }
+        switch guide {
+        case .keychain: unlock(interactive: true)
+        case .clipboard:
+            page = .list
+            clipboardConfirmed = true
+            paused = false; prefs.set(false, forKey: "paused")
+            startWatching(); onStatus(); focusSearch()
+        case .accessibility:
+            page = .settings
+            wantsPaste = true; prefs.set(false, forKey: "copyOnly")
+            if !AutoPaste.permitted { AutoPaste.askPermission() }
+            hasPermission = AutoPaste.permitted
+        case .login: page = .settings; changeLogin()
+        case .imageFile(let id):
+            guard let item = selected, item.id == id else { page = .list; return }
+            recognize(item)
+        }
+    }
+
+    func cancelPermission(_ guide: AccessGuide) {
+        guard page == .permission(guide) else { return }
+        switch guide {
+        case .keychain:
+            prefs.removeObject(forKey: "approvedVaultBuild")
+            finishLoading(History()) // Do not touch the previous vault.
+        case .clipboard, .imageFile: page = .list; focusSearch()
+        case .accessibility, .login: page = .settings
+        }
     }
 
     private func finishLoading(_ saved: History) {
@@ -221,8 +342,12 @@ final class Library: ObservableObject {
 
     private func startWatching() {
         guard active && !paused else { return }
+        let mode = policy(pasteboard())
+        guard mode.mayRead(confirmed: clipboardConfirmed) else { suspendForAccess(); return }
+        if mode == .allow { clipboardConfirmed = false }
+        accessPaused = false
         // Never import the user's pre-launch or paused clipboard.
-        lastChange = NSPasteboard.general.changeCount
+        lastChange = clipboardChange
         foregroundID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         listening = true
         timer?.invalidate()
@@ -232,7 +357,14 @@ final class Library: ObservableObject {
         timer = polling
     }
 
+    private func suspendForAccess() {
+        accessPaused = true; listening = false; clipboardConfirmed = false
+        timer?.invalidate(); timer = nil
+        onStatus()
+    }
+
     func stop() {
+        cancelOCR()
         listening = false
         timer?.invalidate()
         maintenance?.invalidate()
@@ -242,7 +374,12 @@ final class Library: ObservableObject {
 
     func togglePause() {
         guard active else { return }
-        paused.toggle()
+        if recordingPaused && !policy(pasteboard()).mayRead(confirmed: false) {
+            page = .permission(.clipboard)
+            if !presented { onNeedsAttention() }
+            return
+        }
+        paused = !recordingPaused
         prefs.set(paused, forKey: "paused")
         if paused {
             listening = false
@@ -254,21 +391,29 @@ final class Library: ObservableObject {
     // If focus changes between a copy and the next tick, discard changes from the excluded app.
     func foregroundChanged(to id: String) {
         if listening && Privacy.excluded(foregroundID, by: exclusions) {
-            lastChange = NSPasteboard.general.changeCount
+            lastChange = clipboardChange
         }
         foregroundID = id
     }
 
     func poll() {
         guard listening, !paused else { return }
-        let board = NSPasteboard.general
+        let board = pasteboard()
         let change = board.changeCount
         guard change != lastChange else { return }
         lastChange = change
         let app = NSWorkspace.shared.frontmostApplication
         let bundle = app?.bundleIdentifier ?? ""
         guard !Privacy.excluded(bundle, by: exclusions), !Privacy.excluded(foregroundID, by: exclusions) else { return }
-        let read = Board.read(board, bundle: bundle)
+        let mode = policy(board)
+        guard mode.mayRead(confirmed: clipboardConfirmed) else { suspendForAccess(); return }
+        // Do not issue another read if the user still requires per-copy prompts.
+        let read = autoreleasepool { Board.read(board, bundle: bundle) }
+        defer {
+            let after = policy(board)
+            if after == .allow { clipboardConfirmed = false }
+            if after == .ask || after == .deny { suspendForAccess() }
+        }
         guard board.changeCount == change, listening else { return }
         switch read {
         case .value(let payload):
@@ -281,15 +426,25 @@ final class Library: ObservableObject {
         }
     }
 
+    func close() {
+        recording = false; presented = false
+        if page == .ocr || page == .detail { page = .list }
+        revision += 1; searchTask?.cancel(); searchTask = nil
+        searching = false; query = ""; results = []; selection = nil
+        Task { await Thumbnails.shared.clear() }
+    }
+
     func open(settings: Bool) {
-        recording = false
+        recording = false; presented = true
         guard active else { return }
+        let resumeGuide = page == .permission(.clipboard)
+        if accessPaused && policy(pasteboard()) == .allow { startWatching(); onStatus() }
         hasPermission = AutoPaste.permitted
         enforceRetention()
         presentation &+= 1
         poll() // Also handle a copy immediately followed by Ctrl+V.
         launchAtLogin = SMAppService.mainApp.status == .enabled
-        page = settings ? .settings : .list
+        page = settings ? .settings : (resumeGuide && recordingPaused ? .permission(.clipboard) : .list)
         query = ""
         category = .all
         updateResults(reset: true)
@@ -307,6 +462,7 @@ final class Library: ObservableObject {
     func escape() {
         if recording { recording = false; return }
         switch page {
+        case .permission(let guide): cancelPermission(guide)
         case .confirmClear: page = .settings
         case .ocr: page = .detail
         case .detail, .settings: page = .list; focusSearch()
@@ -336,6 +492,7 @@ final class Library: ObservableObject {
 
     func remove(_ clip: Clip) {
         history.delete(clip.id)
+        Task { await Thumbnails.shared.remove(clip.id) }
         saveChange()
         if page == .detail { page = .list }
         focusSearch()
@@ -343,6 +500,7 @@ final class Library: ObservableObject {
 
     func clear() {
         history.clear(keepFavorites: keepFavorites)
+        Task { await Thumbnails.shared.clear() }
         saveChange()
         page = .list
         category = .all
@@ -362,7 +520,7 @@ final class Library: ObservableObject {
     }
 
     private func send(_ payload: Payload, copyOnly: Bool, sourceItem: Clip? = nil) {
-        let board = NSPasteboard.general
+        let board = pasteboard()
         let ok = Board.write(payload, to: board)
         lastChange = board.changeCount
         guard ok else { notify(L("未能写入系统剪贴板，请重试")); return }
@@ -375,20 +533,23 @@ final class Library: ObservableObject {
 
     private func saveChange() {
         updateResults(reset: false)
-        guard storageReady else { return }
-        let snapshot = history
+        guard storageReady, pending.submit(history) else { return }
         storage.async { [weak self] in
             guard let self else { return }
-            do {
-                try self.archive.sync(snapshot)
-                DispatchQueue.main.async { self.storageWarning = "" }
-            } catch {
-                DispatchQueue.main.async { self.storageWarning = L("本机文件同步失败，部分更改（包括删除）尚未写入磁盘。") }
+            while let snapshot = self.pending.next() {
+                var failed = false
+                do { try self.archive.sync(snapshot) } catch { failed = true }
+                let bytes = self.archive.diskBytes, error = failed
+                DispatchQueue.main.async {
+                    self.diskBytes = bytes
+                    self.storageWarning = error ? L("本机文件同步失败，部分更改（包括删除）尚未写入磁盘。") : ""
+                }
             }
         }
     }
 
     private func updateResults(reset: Bool) {
+        guard presented else { return }
         revision += 1
         let current = revision
         searchTask?.cancel()
@@ -429,11 +590,16 @@ final class Library: ObservableObject {
     }
 
     func togglePaste() {
+        if !wantsPaste { page = .permission(.accessibility); return }
         wantsPaste.toggle()
         prefs.set(!wantsPaste, forKey: "copyOnly")
     }
 
     func toggleLogin() {
+        if launchAtLogin { changeLogin() } else { page = .permission(.login) }
+    }
+
+    private func changeLogin() {
         do {
             let service = SMAppService.mainApp
             if service.status == .enabled { try service.unregister() } else { try service.register() }

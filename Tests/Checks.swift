@@ -11,6 +11,7 @@ import Carbon.HIToolbox
     }
 
     static func main() throws {
+        try accessAndImages()
         try shortcuts()
         retention()
         records()
@@ -18,14 +19,52 @@ import Carbon.HIToolbox
         check(Payload.text("  hi\n\tthere").plainText == "  hi\n\tthere", "plain text spacing")
         check(Payload.files([URL(fileURLWithPath: "/tmp/a b"), URL(fileURLWithPath: "/tmp/二")]).plainText == "/tmp/a b\n/tmp/二", "multifile paths")
         check(Payload.unformat(Data(#"{\rtf1\ansi{\b Plain} text}"#.utf8)) == "Plain text", "remove RTF styling")
-        check((try? LocalOCR.recognize(Data([0,1,2]))) == nil, "invalid image rejected")
+        check((try? LocalOCR.extract(Data([0,1,2]))) == nil, "invalid image rejected")
         if CommandLine.arguments.contains("--vision") {
             let data = try Data(contentsOf: URL(fileURLWithPath: "Tests/ocr.png"))
-            check(try LocalOCR.recognize(data).uppercased().contains("CLIPT"), "recognize synthetic text locally")
+            check(try LocalOCR.extract(data).text.uppercased().contains("CLIPT"), "recognize synthetic text locally")
+            let mixed = try Data(contentsOf: URL(fileURLWithPath: "Tests/ocr-mixed.png"))
+            let output = try LocalOCR.extract(mixed)
+            if !output.fast {
+                let cjk = try LocalOCR.extract(mixed, language: .simplified).text
+                check(cjk.contains("文字") && cjk.contains("2026"), "recognize Chinese and English together")
+                print("Mixed Chinese and English Vision fixture OK")
+            } else { print("Fast-only Vision environment: mixed-language accuracy not asserted") }
             print("Local Vision fixture OK")
         }
         try storage()
         print("OK: \(total) checks passed (offline)")
+    }
+
+    static func accessAndImages() throws {
+        check(LaunchPlan(alreadyExplained: false, persist: true, justConfirmed: false).step == .welcome, "upgrade must not open old Keychain before explanation")
+        check(LaunchPlan(alreadyExplained: true, persist: false, justConfirmed: true).step == .session, "no vault for memory-only")
+        check(LaunchPlan(alreadyExplained: true, persist: true, justConfirmed: false).step == .silentUnlock, "only silent access at launch")
+        check(LaunchPlan(alreadyExplained: true, persist: true, justConfirmed: true).step == .explainKeychain, "explain before Keychain")
+        check(!ClipboardAccess.deny.mayRead(confirmed: true), "never read when denied")
+        check(!ClipboardAccess.ask.mayRead(confirmed: false) && !ClipboardAccess.systemDefault.mayRead(confirmed: false), "no unsolicited clipboard prompts")
+        check(ClipboardAccess.allow.mayRead(confirmed: false), "authorized access resumes")
+        check(try OCRLanguage.simplified.codes(supported: ["en-US", "zh-Hans"]) == ["zh-Hans", "en-US"], "Chinese prioritized")
+        check((try? OCRLanguage.japanese.codes(supported: ["en-US"])) == nil, "unsupported language not silently converted to English")
+        let fallback = try LocalOCR.retry(language: .automatic) { $0 == .accurate ? "" : "fallback" }
+        check(fallback.fast && fallback.text == "fallback", "empty primary result retries")
+        var attempts = 0
+        _ = try? LocalOCR.retry(language: .automatic) { _ in attempts += 1; throw CancellationError() }
+        check(attempts == 1, "cancel does not start secondary OCR")
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: "Tests/ocr-mixed.png"))
+        check(ScaledImage.decode(bytes, limit: 80)?.width == 80, "thumbnail downsampling")
+        check(Payload.isJPEG(Data([0xff, 0xd8, 0xff, 0xe0])) && !Payload.isJPEG(bytes), "preserve JPEG type")
+        let imageFile = URL(fileURLWithPath: "Tests/ocr-mixed.png").standardizedFileURL
+        check(Payload.files([imageFile]).imageFile == imageFile, "single image file supports explicit OCR")
+        check(Payload.files([imageFile,imageFile]).imageFile == nil && Payload.files([URL(fileURLWithPath: "/tmp/File.txt")]).imageFile == nil, "multi-file and unrelated files not scanned")
+        check(try OCRInput.approvedFile(imageFile).bytes() == bytes, "load only the approved fixture")
+        var history = History(); let pending = PendingHistory()
+        check(pending.submit(history), "first pending write starts writer")
+        _ = pending.next()
+        for n in 1...10 { history.record(.text(String(n)), from: "Fixture"); _ = pending.submit(history) }
+        check(pending.next()?.items.count == 10 && pending.next() == nil, "only newest pending history retained")
+        check(pending.submit(history), "writer restarted after flush")
+        print("Permission policy, OCR fallback, image bounds and pending write checks OK")
     }
 
     static func shortcuts() throws {
@@ -116,6 +155,11 @@ import Carbon.HIToolbox
         let data = Data(repeating: 7, count: History.maxSingle)
         for i in 1...5 { h.record(.image(bytes: data, isPNG: true, width: i, height: 3), from: "Fixture") }
         check(h.items.count == 4, "total bytes cap")
+        let budget = Retention(limit: 200, days: 0, budgetMiB: 16)!
+        h.toggleFavorite(h.items.last!.id)
+        check(h.prune(budget) == 3 && h.bytes == budget.byteBudget && h.items[0].favorite, "capacity preview protects favorites")
+        check(!h.record(.text("full"), from: "Fixture", rule: budget), "favorite fills byte budget")
+        check(Retention(limit: 1, days: 0, budgetMiB: 0) == nil, "invalid capacity")
         check(!h.record(.image(bytes: data + Data([1]), isPNG: true, width: 1, height: 1), from: "Fixture"), "single entry cap")
         print("History: text, links, images, files, search, favorites, eviction OK")
     }
@@ -156,7 +200,9 @@ import Carbon.HIToolbox
         check(try Data(contentsOf: path) == encrypted, "no rewrite for unchanged item")
         history.toggleFavorite(id)
         try archive.sync(history)
-        let restored = try Archive().start(vault)
+        let second = Archive()
+        let restored = try second.start(vault)
+        check(archive.diskBytes == second.diskBytes && archive.diskBytes > history.bytes, "encrypted bytes reflect actual file sizes")
         check(restored.items.map(\.payload) == history.items.map(\.payload), "restore original payloads in order")
         check(restored.items.last?.favorite == true, "favorite survives relaunch")
         let badKeyVault = try Vault(directory: folder, key: SymmetricKey(size: .bits256))
@@ -167,6 +213,7 @@ import Carbon.HIToolbox
         check((try? vault.load()) == nil, "tampering detected")
         history.clear(keepFavorites: false)
         try archive.sync(history)
+        check(archive.diskBytes == 0, "clearing history resets disk bytes")
         check(try vault.load().isEmpty, "clear removes encrypted records")
         print("Encrypted archive: round trip, integrity, deletion OK")
     }

@@ -35,9 +35,11 @@ One ZIP for both chips. Quit the old version, unzip and move **拾贴.app** to A
 | **实用** | 收藏常用地址和代码片段，按来源应用、文件名或内容搜索。在面板里按 `⇧ ↩`，图片提取文字，文本去掉格式，文件转为路径。 |
 | **本机保存** | 默认保留 200 条，可自定义条数和天数、排除指定应用。可只存内存或加密保存，密钥放在钥匙串。 |
 
-**第一次用：** 打开「拾贴」→ 点击「开始记录」→ 正常用 `⌘ + C` 复制几条内容 → 在输入框里按 `Ctrl + V`。授权辅助功能后，选中即可直接粘贴；不授权也能用，选中后再按 `⌘ + V`。
+**第一次用：** 打开「拾贴」→ 选择界面语言和保存方式 → 点击「开始记录」→ 正常用 `⌘ + C` 复制几条内容 → 在输入框里按 `Ctrl + V`。授权辅助功能后，选中即可直接粘贴；不授权也能用，选中后再按 `⌘ + V`。
 
 > 如果终端等应用也要用 `Ctrl + V`，在齿轮设置中点击「打开历史」旁的组合键即可更改，或关闭热键，改用菜单栏图标。复制密码、密钥等敏感内容前，请先暂停记录。
+
+新安装默认仅存内存、仅复制。需要钥匙串或辅助功能时，会先解释用途，再由你决定是否授权。图片行可直接点「识别文字」，中英混排可手动选识别语言。关闭面板自动释放缩略图缓存，不删历史。
 
 右击菜单栏图标可「检查更新」。自动检查默认关闭，打开后每天向 GitHub 查询版本，安装前会请你确认。剪贴板内容不会随检查发送。
 
@@ -54,7 +56,9 @@ You copy a meeting link, then copy the meeting ID over it. Instead of reopening 
 - **Practical.** Pin a snippet or search by content, app or filename. In the panel, `Shift + Return` reads text from an image, strips text formatting or copies file paths.
 - **Local.** Keep 200 items by default, change retention limits or exclude apps. Store history in memory or encrypt it with a key in Keychain. Pause before copying secrets.
 
-**Try it:** open **拾贴**, click **Start recording**, then copy two different items with `⌘ + C`. Open history with `Ctrl + V`. With Accessibility permission, Return pastes directly. Without it, Return copies your selection; press `⌘ + V` to paste.
+**Try it:** open **拾贴**, choose your language and storage mode, click **Start recording**, then copy two different items with `⌘ + C`. Open history with `Ctrl + V`. With Accessibility permission, Return pastes directly. Without it, Return copies your selection; press `⌘ + V` to paste.
+
+New installs default to memory-only history and copy-only mode. Clipt explains Keychain and Accessibility before asking. Click **Extract text** next to an image and choose the recognition language. Thumbnails are released on close without deleting history.
 
 Right-click the menu bar icon to check for updates. Daily GitHub checks are opt-in. Installation requires confirmation. Clipboard data is never part of these requests.
 

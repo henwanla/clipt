@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-private struct Primary: ButtonStyle {
+struct Primary: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.white)
             .padding(.horizontal, 22).frame(height: 37)
@@ -13,24 +13,34 @@ private struct Primary: ButtonStyle {
 struct Welcome: View {
     @ObservedObject var model: Library
     var body: some View {
-        VStack(spacing: 0) {
-            Mark(size: 85)
-            Text(L("欢迎使用拾贴")).font(.system(size: 24, weight: .bold)).padding(.top, 5)
-            Text(L("把刚才复制的内容，再找回来。")).foregroundStyle(.secondary).padding(.top, 6)
-            VStack(alignment: .leading, spacing: 15) {
-                line("keyboard", L("按 Ctrl + V 打开历史，⌘ + V 仍然照常粘贴。"))
-                line("doc.on.clipboard", L("开始后记录新复制的文字、链接、图片和文件路径。"))
-                line("lock.shield", L("数据仅留在本机。会跳过标记为机密的内容，但无法识别所有密码。复制敏感信息前请暂停记录。"))
-            }.padding(.vertical, 22).frame(maxWidth: 414, alignment: .leading)
-            Toggle(L("退出后保留历史（本机加密，密钥存入钥匙串）"), isOn: $model.wantsPersistence)
-                .toggleStyle(.checkbox).frame(maxWidth: 414, alignment: .leading)
-            Divider().padding(.vertical, 21)
+        VStack(spacing: 14) {
+            LanguagePicker(model: model)
+            Divider()
+            HStack(spacing: 12) {
+                Mark(size: 61)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("欢迎使用拾贴")).font(.system(size: 22, weight: .bold))
+                    Text(L("把刚才复制的内容，再找回来。")).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 13) {
+                    line("keyboard", L("按 Ctrl + V 打开历史，⌘ + V 仍然照常粘贴。"))
+                    line("doc.on.clipboard", L("点击「开始记录」后，只读取之后复制的内容。系统可能在下次复制时询问剪贴板权限，不允许则无法新增历史。"))
+                    line("hand.raised", L("自动粘贴是可选功能。仅在设置中主动开启时才会请求辅助功能权限。"))
+                    line("lock.shield", L("数据仅留在本机。会跳过标记为机密的内容，但无法识别所有密码。复制敏感信息前请暂停记录。"))
+                    Toggle(L("退出后保留历史（本机加密，密钥存入钥匙串）"), isOn: $model.wantsPersistence)
+                        .toggleStyle(.checkbox).padding(.top, 2).accessibilityIdentifier("keep-history")
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 6)
+            }
+            Divider()
             HStack {
                 Button(L("退出")) { NSApp.terminate(nil) }.buttonStyle(.plain).foregroundStyle(.secondary)
                 Spacer()
-                Button(L("开始记录")) { model.consent() }.buttonStyle(Primary())
-            }.frame(maxWidth: 414)
-        }.padding(.horizontal, 32)
+                Button(L("开始记录")) { model.consent() }.buttonStyle(Primary()).accessibilityIdentifier("start-recording")
+            }
+        }.padding(.horizontal, 33).padding(.vertical, 22)
     }
     private func line(_ symbol: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 10) {
@@ -61,6 +71,8 @@ struct Options: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
+                    LanguagePicker(model: model)
+                    Divider()
                     shortcut
                     Divider()
                     option(L("自动粘贴"), note: L("关闭后，选中记录只复制，再按 ⌘ V 粘贴。"), enabled: model.wantsPaste, action: model.togglePaste)
@@ -69,25 +81,27 @@ struct Options: View {
                             Image(systemName: "hand.raised").foregroundStyle(Color.pine)
                             Text(L("需在「隐私与安全性 → 辅助功能」中允许拾贴。"))
                             Spacer()
-                            Button(L("去授权")) { AutoPaste.askPermission() }.controlSize(.small)
+                            Button(L("去授权")) { model.page = .permission(.accessibility) }.controlSize(.small)
                             Button(L("刷新")) { model.hasPermission = AutoPaste.permitted }.controlSize(.small)
                         }.font(.system(size: 12)).padding(10).background(Color.pine.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     }
                     option(L("登录时启动"), note: L("建议先将拾贴移到「应用程序」。"), enabled: model.launchAtLogin, action: model.toggleLogin)
-                    option(L("暂停记录"), note: L("暂停期间的内容不会在恢复后补录。"), enabled: model.paused, action: model.togglePause)
+                    option(L("暂停记录"), note: L("暂停期间的内容不会在恢复后补录。"), enabled: model.recordingPaused, action: model.togglePause)
                     Divider()
                     PrivacyOptions(model: model)
                     Divider()
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(L("本机历史 · %d 项，已收藏 %d 项", model.count, model.favoriteCount)).fontWeight(.medium)
-                            Text(model.wantsPersistence ? L("本机加密保存 · 合计 64 MiB · 单项 16 MiB") : L("仅本次运行 · 退出后清空 · 合计 64 MiB"))
+                            Text(model.encrypted ? L("本机加密保存 · 单项最多 16 MiB") : L("仅存内存 · 退出后清空"))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(L("清理历史…")) { model.keepFavorites = true; model.page = .confirmClear }.disabled(model.count == 0)
                     }
+                    StorageUsage(model: model)
                     RetentionOptions(model: model)
+                    Toggle(L("下次启动时重新选择存储方式"), isOn: $model.reviewStorage).toggleStyle(.checkbox)
                     if !model.storageWarning.isEmpty { Text(model.storageWarning).foregroundStyle(.orange).font(.caption) }
                     Divider()
                     UpdateOptions(close: model.onClose)
@@ -194,6 +208,9 @@ struct Detail: View {
                 Tool(symbol: "trash", title: L("删除记录  ⌘⌫")) { model.remove(clip) }
                 Tool(symbol: clip.favorite ? "star.fill" : "star", title: L("切换收藏  ⌘P"), color: clip.favorite ? .orange : .secondary) { model.favorite(clip) }
                 Spacer()
+                if clip.payload.imageFile != nil {
+                    Tool(symbol: "text.viewfinder", title: L("识别文字")) { model.recognize(clip) }
+                }
                 Button(model.plainTitle(clip) + " ⇧↩") { model.plain(clip) }.controlSize(.small)
                 if model.pasteEnabled { Button(L("仅复制")) { model.use(clip, copyOnly: true) }.buttonStyle(.plain) }
                 Button("\(model.actionTitle)  ↩") { model.use(clip) }.buttonStyle(Primary())
@@ -207,6 +224,13 @@ struct OCRPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             PageHeader(title: L("识别文字")) { model.escape() }
+            HStack {
+                Picker(L("识别语言"), selection: $model.ocrLanguage) {
+                    ForEach(OCRLanguage.allCases, id: \.self) { language in Text(verbatim: language.label).tag(language) }
+                }.frame(maxWidth: 285)
+                Spacer()
+                Button(L("重新识别")) { if let item = model.selected { model.recognize(item) } }.disabled(model.recognizing)
+            }.padding(.horizontal, 21).padding(.bottom, 12)
             Divider()
             Group {
                 if model.recognizing {
@@ -225,7 +249,7 @@ struct OCRPanel: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .textBackgroundColor).opacity(0.65), in: RoundedRectangle(cornerRadius: 12)).padding(16)
             HStack(spacing: 12) {
-                Text(L("识别结果仅供预览，不自动保存。请核对后使用。")).font(.caption).foregroundStyle(.secondary)
+                Text(model.fastOCR ? L("快速模式可能漏掉中文。可切换识别语言后重试。") : L("识别结果仅供预览，不自动保存。请核对后使用。")).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if model.pasteEnabled { Button(L("仅复制")) { model.sendOCR(copyOnly: true) }.disabled(model.ocrText.isEmpty) }
                 Button(model.actionTitle + "  ↩") { model.sendOCR() }.buttonStyle(Primary())
