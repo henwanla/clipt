@@ -54,7 +54,7 @@ struct RootPanel: View {
             LinearGradient(colors: [.pine.opacity(0.045), .clear], startPoint: .topLeading, endPoint: .center)
             switch model.page {
             case .welcome: Welcome(model: model)
-            case .loading: VStack(spacing: 16) { ProgressView().controlSize(.small); Text("正在解锁本机历史…").foregroundStyle(.secondary) }
+            case .loading: VStack(spacing: 16) { ProgressView().controlSize(.small); Text(L("正在解锁本机历史…")).foregroundStyle(.secondary) }
             case .list: HistoryPanel(model: model)
             case .settings: Options(model: model)
             case .detail: if let item = model.selected { Detail(model: model, clip: item) }
@@ -83,7 +83,7 @@ private struct SearchInput: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(model) }
     func makeNSView(context: Context) -> NSTextField {
         let input = NSTextField()
-        input.placeholderString = "搜索内容、文件名或来源应用"
+        input.placeholderString = L("搜索内容、文件名或来源应用")
         input.isEditable = true
         input.isSelectable = true
         input.isBordered = false
@@ -94,7 +94,7 @@ private struct SearchInput: NSViewRepresentable {
         input.font = .systemFont(ofSize: 16)
         input.delegate = context.coordinator
         input.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        input.setAccessibilityLabel("搜索历史")
+        input.setAccessibilityLabel(L("搜索历史"))
         model.searchField = input
         model.focusSearch()
         return input
@@ -112,13 +112,13 @@ private struct HistoryPanel: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium)).foregroundStyle(Color.pine)
                 SearchInput(model: model, text: model.query).frame(height: 22)
                 if !model.query.isEmpty {
-                    Tool(symbol: "xmark.circle.fill", title: "清空搜索  Esc") { model.query = ""; model.focusSearch() }
+                    Tool(symbol: "xmark.circle.fill", title: L("清空搜索  Esc")) { model.query = ""; model.focusSearch() }
                 }
                 HStack(spacing: 3) {
-                    Tool(symbol: model.paused ? "play.circle.fill" : "pause.circle", title: model.paused ? "继续记录" : "暂停记录",
+                    Tool(symbol: model.paused ? "play.circle.fill" : "pause.circle", title: model.paused ? L("继续记录") : L("暂停记录"),
                          color: model.paused ? .orange : .secondary) { model.togglePause(); model.focusSearch() }
-                    Tool(symbol: "gearshape", title: "设置  ⌘,") { model.page = .settings }
-                    Tool(symbol: "xmark", title: "收起  Esc") { model.onClose() }
+                    Tool(symbol: "gearshape", title: L("设置  ⌘,")) { model.page = .settings }
+                    Tool(symbol: "xmark", title: L("收起  Esc")) { model.onClose() }
                 }
             }.padding(.leading, 22).padding(.trailing, 14).frame(height: 61)
             HStack(spacing: 3) {
@@ -129,25 +129,25 @@ private struct HistoryPanel: View {
                     } label: {
                         HStack(spacing: 5) {
                             if category == .favorites { Image(systemName: "star.fill").font(.system(size: 10)) }
-                            Text(category.rawValue)
+                            Text(category.label).lineLimit(1).minimumScaleFactor(0.78)
                         }
                         .font(.system(size: 12, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? Color.pine : Color.secondary)
-                        .padding(.horizontal, 11).frame(height: 27)
+                        .padding(.horizontal, 8).frame(height: 27)
                         .background(on ? Color.pine.opacity(0.13) : Color.clear, in: Capsule())
                         .contentShape(Capsule())
                     }.buttonStyle(.plain)
                 }
                 Spacer()
                 if model.searching { ProgressView().controlSize(.mini) }
-                else { Text("\(model.results.count) 项").monospacedDigit().font(.system(size: 12)).foregroundStyle(.secondary) }
+                else { Text(L("%d 项", model.results.count)).monospacedDigit().font(.system(size: 12)).foregroundStyle(.secondary) }
             }.padding(.leading, 15).padding(.trailing, 22).padding(.bottom, 12)
             Divider().padding(.horizontal, 14)
             if model.paused || !model.storageWarning.isEmpty || (model.shortcutEnabled && !model.shortcutReady) {
                 Button { model.page = .settings } label: {
                     HStack {
                         Image(systemName: "exclamationmark.circle")
-                        Text(!model.storageWarning.isEmpty ? model.storageWarning : (model.paused ? "已暂停记录，新复制的内容不会收录" : "热键不可用，点此重新设置"))
+                        Text(!model.storageWarning.isEmpty ? model.storageWarning : (model.paused ? L("已暂停记录，新复制的内容不会收录") : L("热键不可用，点此重新设置")))
                         Spacer(); Image(systemName: "chevron.right")
                     }.foregroundStyle(.orange).font(.system(size: 12)).padding(.horizontal, 20).padding(.vertical, 7)
                 }.buttonStyle(.plain)
@@ -166,14 +166,14 @@ private struct HistoryPanel: View {
             Image(systemName: searching ? "magnifyingglass" : (favorites ? "star" : "doc.on.clipboard"))
                 .font(.system(size: 27, weight: .medium)).foregroundStyle(Color.pine)
                 .frame(width: 61, height: 61).background(Color.pine.opacity(0.09), in: RoundedRectangle(cornerRadius: 19))
-            Text(searching ? "没有匹配的记录" : (favorites ? "还没有收藏" : "暂无\(model.category == .all ? "" : model.category.rawValue)记录"))
+            Text(searching ? L("没有匹配的记录") : (favorites ? L("还没有收藏") : L("暂无记录")))
                 .font(.system(size: 16, weight: .semibold))
             if searching {
-                Button("清空搜索") { model.query = ""; model.focusSearch() }.buttonStyle(.link)
+                Button(L("清空搜索")) { model.query = ""; model.focusSearch() }.buttonStyle(.link)
             } else if model.paused {
-                Button("继续记录") { model.togglePause() }.buttonStyle(.link)
+                Button(L("继续记录")) { model.togglePause() }.buttonStyle(.link)
             } else {
-                Text(favorites ? "选中一条记录，按 ⌘ P 或点击星标。" : "用 ⌘ C 复制新内容，然后用\(model.shortcutEnabled && model.shortcutReady ? " \(model.shortcutName) " : "菜单栏图标")打开拾贴。")
+                Text(favorites ? L("选中一条记录，按 ⌘ P 或点击星标。") : L("用 ⌘ C 复制新内容，然后用 %@ 打开拾贴。", model.shortcutEnabled && model.shortcutReady ? model.shortcutName : L("菜单栏图标")))
                     .foregroundStyle(.secondary)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -198,11 +198,11 @@ private struct HistoryPanel: View {
             Mark(size: 25)
             if !model.feedback.isEmpty { Text(model.feedback).foregroundStyle(Color.pine).lineLimit(1) }
             else if model.wantsPaste && !model.hasPermission {
-                Button("开启自动粘贴") { model.page = .settings }.buttonStyle(.link)
-            } else { Text("拾贴").fontWeight(.medium); KeyCap(title: model.shortcutName) }
+                Button(L("开启自动粘贴")) { model.page = .settings }.buttonStyle(.link)
+            } else { Text(L("拾贴")).fontWeight(.medium); KeyCap(title: model.shortcutName) }
             Spacer(minLength: 4)
-            KeyCap(title: "↑↓"); Text("选择")
-            KeyCap(title: "⌘Y"); Text("预览")
+            KeyCap(title: "↑↓"); Text(L("选择"))
+            KeyCap(title: "⌘Y"); Text(L("预览"))
             KeyCap(title: "↩"); Text(model.actionTitle).foregroundStyle(Color.pine).fontWeight(.semibold)
         }.padding(.horizontal, 16).frame(height: 44).font(.system(size: 12)).foregroundStyle(.secondary)
     }
@@ -231,10 +231,10 @@ private struct ClipRow: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             }.buttonStyle(.plain)
             if chosen || hover {
-                Tool(symbol: "eye", title: "预览  ⌘Y") { model.detail(clip) }
+                Tool(symbol: "eye", title: L("预览  ⌘Y")) { model.detail(clip) }
             }
             if chosen || hover || clip.favorite {
-                Tool(symbol: clip.favorite ? "star.fill" : "star", title: clip.favorite ? "取消收藏  ⌘P" : "收藏  ⌘P",
+                Tool(symbol: clip.favorite ? "star.fill" : "star", title: clip.favorite ? L("取消收藏  ⌘P") : L("收藏  ⌘P"),
                      color: clip.favorite ? .orange : .secondary) { model.favorite(clip) }
             }
             if index < 9 { KeyCap(title: "⌘\(index + 1)").foregroundStyle(chosen ? Color.pine : .secondary).allowsHitTesting(false) }
@@ -243,11 +243,11 @@ private struct ClipRow: View {
         .onHover { hover = $0 }
         .contextMenu {
             Button(model.actionTitle) { model.use(clip) }
-            Button("仅复制") { model.use(clip, copyOnly: true) }
-            Button("预览") { model.detail(clip) }
-            Button(clip.favorite ? "取消收藏" : "收藏") { model.favorite(clip) }
+            Button(L("仅复制")) { model.use(clip, copyOnly: true) }
+            Button(L("预览")) { model.detail(clip) }
+            Button(clip.favorite ? L("取消收藏") : L("收藏")) { model.favorite(clip) }
             Divider()
-            Button("删除记录", role: .destructive) { model.remove(clip) }
+            Button(L("删除记录"), role: .destructive) { model.remove(clip) }
         }
     }
 }

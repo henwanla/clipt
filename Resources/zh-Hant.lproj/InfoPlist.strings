@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "拾貼";
+"NSAccessibilityUsageDescription" = "將選取的項目貼到原來的應用程式。不授權也可以複製。";
+"NSPasteboardUsageDescription" = "在這台 Mac 上記錄新複製的內容，方便搜尋。";

@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Clipt";
+"NSAccessibilityUsageDescription" = "選択した項目を元のアプリにペーストします。許可しなくてもコピーできます。";
+"NSPasteboardUsageDescription" = "新しくコピーした内容をこの Mac に記録し、検索できるようにします。";

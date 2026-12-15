@@ -41,9 +41,9 @@ struct KeyCombo: Equatable, Codable {
     }
 
     var validationError: String? {
-        guard Self.labels[code] != nil, modifiers & ~Self.mask == 0 else { return "请选择字母、数字、标点、空格或 F1–F12。" }
-        guard modifiers & UInt32(controlKey | optionKey | cmdKey) != 0 else { return "请同时按住 Control、Option 或 Command。" }
-        if modifiers == UInt32(cmdKey) { return "单独的 ⌘ 组合保留给原应用，请增加一个修饰键。" }
+        guard Self.labels[code] != nil, modifiers & ~Self.mask == 0 else { return L("请选择字母、数字、标点、空格或 F1–F12。") }
+        guard modifiers & UInt32(controlKey | optionKey | cmdKey) != 0 else { return L("请同时按住 Control、Option 或 Command。") }
+        if modifiers == UInt32(cmdKey) { return L("单独的 ⌘ 组合保留给原应用，请增加一个修饰键。") }
         return nil
     }
 
@@ -72,8 +72,8 @@ struct HotKeySlot<Handle> {
                          acquire: (KeyCombo) -> Handle?, release: (Handle) -> Void) -> String? {
         if let message = key.validationError { return message }
         if key == current { return nil }
-        if isReserved(key) { return "\(key.title) 已是系统快捷键，请换一个。" }
-        guard let new = acquire(key) else { return "\(key.title) 已被占用或不可用，未替换原热键。" }
+        if isReserved(key) { return L("%@ 已是系统快捷键，请换一个。", key.title) }
+        guard let new = acquire(key) else { return L("%@ 已被占用或不可用，未替换原热键。", key.title) }
         clear(release: release)
         held = (key, new)
         return nil
@@ -109,7 +109,7 @@ final class Shortcut {
     }
 
     func replace(with value: KeyCombo) -> String? {
-        guard install() else { return "无法启动热键服务，请重试。" }
+        guard install() else { return L("无法启动热键服务，请重试。") }
         return slot.change(to: value, isReserved: { $0.conflictsWithSystem() },
                            acquire: Self.register, release: Self.release)
     }

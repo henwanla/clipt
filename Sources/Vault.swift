@@ -36,7 +36,7 @@ struct Vault {
             key = SymmetricKey(size: .bits256)
             var add = query
             add[kSecValueData as String] = key.withUnsafeBytes { Data($0) }
-            add[kSecAttrLabel as String] = "拾贴 · 本机历史记录"
+            add[kSecAttrLabel as String] = L("拾贴 · 本机历史记录")
             add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { throw Failure.keyUnavailable }
         } else if result == errSecSuccess, let data = found as? Data, data.count == 32 {

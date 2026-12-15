@@ -3,6 +3,8 @@ import Foundation
 enum Category: String, CaseIterable {
     case all = "全部", favorites = "收藏", text = "文本", link = "链接", image = "图片", files = "文件"
 
+    var label: String { L(rawValue) }
+
     var icon: String {
         switch self {
         case .all: return "square.stack"
@@ -45,11 +47,11 @@ enum Payload: Codable, Equatable {
         switch self {
         case .text(let s):
             let line = s.prefix(240).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-            return line.isEmpty ? "空白字符" : line
-        case .image(_, let png, let w, let h): return "\(png ? "PNG" : "TIFF") 图片  ·  \(w) × \(h)"
+            return line.isEmpty ? L("空白字符") : line
+        case .image(_, let png, let w, let h): return L("%@ 图片  ·  %d × %d", png ? "PNG" : "TIFF", w, h)
         case .files(let urls):
-            let first = urls.first?.lastPathComponent ?? "文件"
-            return urls.count > 1 ? "\(first) 等 \(urls.count) 个文件" : first
+            let first = urls.first?.lastPathComponent ?? L("文件")
+            return urls.count > 1 ? L("%@ 等 %d 个文件", first, urls.count) : first
         }
     }
 

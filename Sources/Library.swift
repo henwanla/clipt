@@ -54,8 +54,8 @@ final class Library: ObservableObject {
     }
 
     var shortcutName: String {
-        if !shortcutEnabled { return "热键已关闭" }
-        return shortcutReady ? shortcutValue.title : "热键冲突"
+        if !shortcutEnabled { return L("热键已关闭") }
+        return shortcutReady ? shortcutValue.title : L("热键冲突")
     }
     var onChoose: (Bool, Int) -> Void = { _, _ in }
 
@@ -81,7 +81,7 @@ final class Library: ObservableObject {
     var favoriteCount: Int { history.items.filter(\.favorite).count }
     var selected: Clip? { results.first { $0.id == selection } }
     var pasteEnabled: Bool { wantsPaste && hasPermission }
-    var actionTitle: String { pasteEnabled ? "粘贴" : "复制" }
+    var actionTitle: String { pasteEnabled ? L("粘贴") : L("复制") }
     var isReady: Bool { active }
 
     func start() {
@@ -103,7 +103,7 @@ final class Library: ObservableObject {
                 }
             } catch {
                 DispatchQueue.main.async {
-                    self.storageWarning = "无法解锁本机历史，当前只在内存中记录。原文件未修改，请检查钥匙串后重启。"
+                    self.storageWarning = L("无法解锁本机历史，当前只在内存中记录。原文件未修改，请检查钥匙串后重启。")
                     self.finishLoading(History())
                 }
             }
@@ -170,10 +170,10 @@ final class Library: ObservableObject {
         guard board.changeCount == change, listening else { return }
         switch read {
         case .value(let payload):
-            if history.record(payload, from: app?.localizedName ?? "系统") { saveChange() }
-            else { notify("记录过大或收藏已满，未收录") }
-        case .tooLarge: notify("单条超过 16 MB，未收录")
-        case .unreadable: notify("无法读取这次复制的内容")
+            if history.record(payload, from: app?.localizedName ?? L("系统")) { saveChange() }
+            else { notify(L("记录过大或收藏已满，未收录")) }
+        case .tooLarge: notify(L("单条超过 16 MB，未收录"))
+        case .unreadable: notify(L("无法读取这次复制的内容"))
         case .skip: break
         }
     }
@@ -242,7 +242,7 @@ final class Library: ObservableObject {
         page = .list
         category = .all
         query = ""
-        notify(keepFavorites ? "已清除未收藏记录" : "历史记录已清空")
+        notify(keepFavorites ? L("已清除未收藏记录") : L("历史记录已清空"))
         focusSearch()
     }
 
@@ -256,7 +256,7 @@ final class Library: ObservableObject {
         let board = NSPasteboard.general
         let ok = Board.write(item.payload, to: board)
         lastChange = board.changeCount
-        guard ok else { notify("未能写入系统剪贴板，请重试"); return }
+        guard ok else { notify(L("未能写入系统剪贴板，请重试")); return }
         if !paused, history.items.first?.id != item.id {
             history.record(item.payload, from: item.source)
             saveChange()
@@ -274,7 +274,7 @@ final class Library: ObservableObject {
                 try self.archive.sync(snapshot)
                 DispatchQueue.main.async { self.storageWarning = "" }
             } catch {
-                DispatchQueue.main.async { self.storageWarning = "本机文件同步失败，部分更改（包括删除）尚未写入磁盘。" }
+                DispatchQueue.main.async { self.storageWarning = L("本机文件同步失败，部分更改（包括删除）尚未写入磁盘。") }
             }
         }
     }
@@ -329,7 +329,7 @@ final class Library: ObservableObject {
             let service = SMAppService.mainApp
             if service.status == .enabled { try service.unregister() } else { try service.register() }
             launchAtLogin = service.status == .enabled
-            if service.status == .requiresApproval { notify("请在「系统设置 → 登录项」中允许") }
-        } catch { notify("设置失败，请先把拾贴移到「应用程序」") }
+            if service.status == .requiresApproval { notify(L("请在「系统设置 → 登录项」中允许")) }
+        } catch { notify(L("设置失败，请先把拾贴移到「应用程序」")) }
     }
 }

@@ -12,7 +12,7 @@ final class Palette: NSPanel {
         let bounds = NSRect(origin: .zero, size: RootPanel.size)
         super.init(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        title = "拾贴"
+        title = L("拾贴")
         isFloatingPanel = true
         level = .floating
         isReleasedWhenClosed = false
@@ -27,7 +27,7 @@ final class Palette: NSPanel {
         let host = NSHostingView(rootView: RootPanel(model: library))
         host.frame = bounds
         contentView = host
-        setAccessibilityLabel("拾贴剪贴板历史")
+        setAccessibilityLabel(L("拾贴剪贴板历史"))
     }
 
     func position(centered: Bool) {
@@ -168,10 +168,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateStatus() {
         let symbol = model.paused ? "pause.circle" : "doc.on.clipboard"
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: "拾贴")
+        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: L("拾贴"))
         icon?.isTemplate = true
         status.button?.image = icon
-        status.button?.toolTip = "拾贴 · \(model.shortcutName)\n左键查看历史，右键打开菜单"
+        status.button?.toolTip = L("拾贴 · %@\n左键查看历史，右键打开菜单", model.shortcutName)
     }
 
     private func flash(_ text: String) {
@@ -192,13 +192,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let m = NSMenuItem(title: title, action: action, keyEquivalent: "")
                 m.target = self; menu.addItem(m)
             }
-            item("打开拾贴    \(model.shortcutName)", #selector(openHistory))
+            item(L("打开拾贴    %@", model.shortcutName), #selector(openHistory))
             if model.isReady {
-                item(model.paused ? "继续记录" : "暂停记录", #selector(pause))
-                item("设置…", #selector(preferences))
+                item(model.paused ? L("继续记录") : L("暂停记录"), #selector(pause))
+                item(L("设置…"), #selector(preferences))
             }
             menu.addItem(.separator())
-            item("退出拾贴", #selector(quit))
+            item(L("退出拾贴"), #selector(quit))
             if let button = status.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button) }
         } else { toggle() }
     }
@@ -234,11 +234,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func deliver(_ paste: Bool, count: Int) {
         let target = previous, ticket = generation
         hide()
-        guard paste, let target else { flash("已复制"); return }
+        guard paste, let target else { flash(L("已复制")); return }
         AutoPaste.send(to: target, whileValid: { [weak self] in
             guard let self else { return false }
             return !self.panel.isVisible && self.generation == ticket && NSPasteboard.general.changeCount == count
-        }, failed: { [weak self] in self?.flash("未自动粘贴") })
+        }, failed: { [weak self] in self?.flash(L("未自动粘贴")) })
     }
 
     func applicationWillTerminate(_ notification: Notification) {

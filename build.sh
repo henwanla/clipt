@@ -14,6 +14,10 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m 755 .build/ClipNest "$app/Contents/MacOS/ClipNest"
 install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
 install -m 644 Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+for loc in Resources/*.lproj; do
+    plutil -lint "$loc/Localizable.strings"
+    ditto "$loc" "$app/Contents/Resources/${loc##*/}"
+done
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
 ditto -c -k --norsrc --keepParent "$app" "dist/ClipNest-macOS-$ARCH.zip"

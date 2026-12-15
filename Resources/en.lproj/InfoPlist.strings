@@ -1,0 +1,3 @@
+"CFBundleDisplayName" = "Clipt";
+"NSAccessibilityUsageDescription" = "Paste a selected item into the original app. Copying works without this permission.";
+"NSPasteboardUsageDescription" = "Keep a searchable history of new copies on this Mac.";
