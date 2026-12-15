@@ -83,8 +83,6 @@
 "建议先将拾贴移到「应用程序」。" = "Move Clipt to Applications first.";
 "暂停期间的内容不会在恢复后补录。" = "Items copied while paused are skipped.";
 "本机历史 · %d 项，已收藏 %d 项" = "History · %d items, %d favorites";
-"本机加密保存 · 最多 200 项 / 64 MB · 单项 16 MB" = "Encrypted · 200 items / 64 MiB · 16 MiB each";
-"仅本次运行 · 退出后清空 · 最多 200 项 / 64 MB" = "Memory only · 200 items / 64 MiB";
 "清理历史…" = "Clear history…";
 "仅面板内：⌘ P 收藏 · ⌥ ↩ 仅复制 · ⌘ ⌫ 删除" = "⌘ P Favorite · ⌥ ↩ Copy only · ⌘ ⌫ Delete";
 "打开历史" = "Open history";
@@ -112,3 +110,12 @@
 "添加运行中的应用" = "Add running app";
 "移除" = "Remove";
 "根据复制时的前台应用判断；不删除已有记录。" = "Uses the foreground app. Existing history is unchanged.";
+"本机加密保存 · 合计 64 MiB · 单项 16 MiB" = "Encrypted · 64 MiB total · 16 MiB per item";
+"仅本次运行 · 退出后清空 · 合计 64 MiB" = "Memory only · cleared on quit · 64 MiB total";
+"最多保留" = "Item limit";
+"保存天数" = "Days to keep";
+"天数填 0 表示不限。收藏不自动删除，但占用容量。" = "0 days means no expiry. Favorites count toward limits but never expire.";
+"应用" = "Apply";
+"应用并删除 %d 条" = "Apply & delete %d";
+"请输入 1–2000 条、0–3650 天的整数。" = "Enter 1–2000 items and 0–3650 days.";
+"已更新保留规则" = "History limits updated";

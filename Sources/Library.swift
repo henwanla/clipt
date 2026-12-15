@@ -13,6 +13,28 @@ final class Library: ObservableObject {
     private var history = History()
     private var lastChange = 0
     private var timer: Timer?
+    private var maintenance: Timer?
+    @Published private(set) var retention = Retention(limit: UserDefaults.standard.integer(forKey: "historyLimit"),
+                                                     days: UserDefaults.standard.integer(forKey: "historyDays")) ?? .standard
+
+    func previewRemoval(_ rule: Retention) -> Int {
+        var preview = history
+        return preview.prune(rule)
+    }
+
+    func applyRetention(_ rule: Retention, expected: Int) {
+        guard previewRemoval(rule) == expected else { updateResults(reset: false); return }
+        retention = rule
+        prefs.set(rule.limit, forKey: "historyLimit")
+        prefs.set(rule.days, forKey: "historyDays")
+        enforceRetention()
+        notify(L("已更新保留规则"))
+    }
+
+    private func enforceRetention() {
+        guard active else { return }
+        if history.prune(retention) > 0 { saveChange() }
+    }
     private var storageReady = false
     private var feedbackID = UUID()
     private var revision = 0
@@ -127,6 +149,10 @@ final class Library: ObservableObject {
     private func finishLoading(_ saved: History) {
         history = saved
         active = true
+        enforceRetention()
+        maintenance = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            self?.enforceRetention()
+        }
         page = .list
         updateResults(reset: true)
         if !paused { startWatching() }
@@ -152,6 +178,7 @@ final class Library: ObservableObject {
     func stop() {
         listening = false
         timer?.invalidate()
+        maintenance?.invalidate()
         searchTask?.cancel()
         storage.sync {} // Finish queued writes before a normal quit.
     }
@@ -189,7 +216,7 @@ final class Library: ObservableObject {
         switch read {
         case .value(let payload):
             if filterSensitive, case .text(let text) = payload, Privacy.sensitive(text) { return }
-            if history.record(payload, from: app?.localizedName ?? L("系统")) { saveChange() }
+            if history.record(payload, from: app?.localizedName ?? L("系统"), rule: retention) { saveChange() }
             else { notify(L("记录过大或收藏已满，未收录")) }
         case .tooLarge: notify(L("单条超过 16 MB，未收录"))
         case .unreadable: notify(L("无法读取这次复制的内容"))
@@ -201,6 +228,7 @@ final class Library: ObservableObject {
         recording = false
         guard active else { return }
         hasPermission = AutoPaste.permitted
+        enforceRetention()
         presentation &+= 1
         poll() // Also handle a copy immediately followed by Ctrl+V.
         launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -277,7 +305,7 @@ final class Library: ObservableObject {
         lastChange = board.changeCount
         guard ok else { notify(L("未能写入系统剪贴板，请重试")); return }
         if !paused, history.items.first?.id != item.id {
-            history.record(item.payload, from: item.source)
+            history.record(item.payload, from: item.source, rule: retention)
             saveChange()
         }
         onChoose(!copyOnly && wantsPaste && AutoPaste.permitted, lastChange)

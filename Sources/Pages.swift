@@ -81,12 +81,13 @@ struct Options: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(L("本机历史 · %d 项，已收藏 %d 项", model.count, model.favoriteCount)).fontWeight(.medium)
-                            Text(model.wantsPersistence ? L("本机加密保存 · 最多 200 项 / 64 MB · 单项 16 MB") : L("仅本次运行 · 退出后清空 · 最多 200 项 / 64 MB"))
+                            Text(model.wantsPersistence ? L("本机加密保存 · 合计 64 MiB · 单项 16 MiB") : L("仅本次运行 · 退出后清空 · 合计 64 MiB"))
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         Spacer()
                         Button(L("清理历史…")) { model.keepFavorites = true; model.page = .confirmClear }.disabled(model.count == 0)
                     }
+                    RetentionOptions(model: model)
                     if !model.storageWarning.isEmpty { Text(model.storageWarning).foregroundStyle(.orange).font(.caption) }
                 }.padding(.horizontal, 24).padding(.vertical, 15)
             }

@@ -12,6 +12,7 @@ import Carbon.HIToolbox
 
     static func main() throws {
         try shortcuts()
+        retention()
         records()
         privacy()
         try storage()
@@ -53,6 +54,24 @@ import Carbon.HIToolbox
         slot.clear { log.append("release \($0)") }
         check(slot.current == nil && log.last == "release 3", "disable removes registration")
         print("Hotkeys: defaults, guardrails, conflict rollback, disable and reset OK")
+    }
+
+    static func retention() {
+        let now = Date(timeIntervalSince1970: 2_000_000)
+        var h = History()
+        for age in [10, 5, 2, 1, 0] {
+            h.record(.text(String(age)), from: "Test", now: now.addingTimeInterval(-Double(age)*86400))
+        }
+        h.toggleFavorite(h.items.last!.id)
+        check(h.prune(.standard, now: now) == 0, "default has no time limit")
+        check(h.prune(Retention(limit: 6, days: 2)!, now: now) == 2, "expiry including boundary")
+        check(h.items.last?.favorite == true, "old favorite survives")
+        check(h.prune(Retention(limit: 2, days: 0)!, now: now) == 1, "shrink count")
+        check(h.items.map(\.payload) == [.text("0"),.text("10")], "newest plus favorite retained")
+        check(Retention(limit: 0, days: 35) == nil && Retention(limit: 3, days: -1) == nil, "invalid settings")
+        let tiny = Retention(limit: 1, days: 0)!
+        h.prune(tiny, now: now)
+        check(!h.record(.text("overflow"), from: "test", rule: tiny), "favorite fills custom cap")
     }
 
     static func records() {

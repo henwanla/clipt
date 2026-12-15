@@ -89,8 +89,17 @@ struct Clip: Identifiable, Codable {
     }
 }
 
+struct Retention: Equatable {
+    let limit: Int
+    let days: Int
+    static let standard = Retention(limit: 200, days: 0)!
+    init?(limit: Int, days: Int) {
+        guard (1...2000).contains(limit), (0...3650).contains(days) else { return nil }
+        self.limit = limit; self.days = days
+    }
+}
+
 struct History {
-    static let maxItems = 200
     static let byteBudget = 64 * 1024 * 1024
     static let maxSingle = 16 * 1024 * 1024
     private(set) var items: [Clip]
@@ -99,9 +108,24 @@ struct History {
         items = saved.sorted { $0.date > $1.date }
     }
 
+    // Favorites occupy slots but are never evicted automatically, even if they alone exceed the cap.
+    @discardableResult
+    mutating func prune(_ rule: Retention, now: Date = Date()) -> Int {
+        let before = items.count
+        let cutoff = now.addingTimeInterval(-Double(rule.days) * 86400)
+        var slots = max(0, rule.limit - items.lazy.filter(\.favorite).count)
+        items = items.filter { clip in
+            if clip.favorite { return true }
+            guard slots > 0, rule.days == 0 || clip.date > cutoff else { return false }
+            slots -= 1
+            return true
+        }
+        return before - items.count
+    }
+
     // A repeat keeps the same id and favorite status, including when clicked in the panel.
     @discardableResult
-    mutating func record(_ payload: Payload, from source: String, now: Date = Date()) -> Bool {
+    mutating func record(_ payload: Payload, from source: String, now: Date = Date(), rule: Retention = .standard) -> Bool {
         let bytes = payload.cost
         guard bytes > 0, bytes <= Self.maxSingle else { return false }
         var next = items
@@ -112,7 +136,7 @@ struct History {
             next.insert(entry, at: 0)
         } else {
             var total = next.reduce(bytes) { $0 + $1.payload.cost }
-            while next.count >= Self.maxItems || total > Self.byteBudget {
+            while next.count >= rule.limit || total > Self.byteBudget {
                 guard let i = next.lastIndex(where: { !$0.favorite }) else { return false }
                 total -= next.remove(at: i).payload.cost
             }
