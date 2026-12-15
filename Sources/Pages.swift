@@ -89,6 +89,8 @@ struct Options: View {
                     }
                     RetentionOptions(model: model)
                     if !model.storageWarning.isEmpty { Text(model.storageWarning).foregroundStyle(.orange).font(.caption) }
+                    Divider()
+                    UpdateOptions(close: model.onClose)
                 }.padding(.horizontal, 24).padding(.vertical, 15)
             }
             Divider()

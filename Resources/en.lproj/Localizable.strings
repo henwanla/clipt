@@ -128,3 +128,6 @@
 "复制纯文本" = "Copy plain text";
 "粘贴文件路径" = "Paste file paths";
 "复制文件路径" = "Copy file paths";
+"检查更新…" = "Check for Updates…";
+"自动检查更新" = "Automatically check for updates";
+"每天向 GitHub 检查一次。安装前会征求你的同意，不上传剪贴板内容。" = "Check GitHub daily. Installation needs your approval. Clipboard contents stay on your Mac.";

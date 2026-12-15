@@ -154,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                           name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sessionInactive),
                                                           name: NSWorkspace.screensDidSleepNotification, object: nil)
+        Updates.shared.start()
         model.start()
         updateStatus()
         if !model.accepted || (model.shortcutEnabled && !model.shortcutReady) { show(settings: model.accepted) }
@@ -194,7 +195,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
-    @objc private func menuClick() {
+    @MainActor @objc private func menuClick() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             hide()
             let menu = NSMenu()
@@ -207,6 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 item(model.paused ? L("继续记录") : L("暂停记录"), #selector(pause))
                 item(L("设置…"), #selector(preferences))
             }
+            if Updates.shared.available { item(L("检查更新…"), #selector(checkUpdates)) }
             menu.addItem(.separator())
             item(L("退出拾贴"), #selector(quit))
             if let button = status.button { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.minY), in: button) }
@@ -216,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func openHistory() { show() }
     @objc private func preferences() { show(settings: true) }
     @objc private func pause() { model.togglePause() }
+    @MainActor @objc private func checkUpdates() { Updates.shared.check() }
     @objc private func quit() { NSApp.terminate(nil) }
     private func toggle() { if panel.isVisible { hide() } else { show() } }
 
