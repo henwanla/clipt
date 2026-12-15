@@ -1,0 +1,9 @@
+# Publishing a Clipt release
+
+1. Update `CFBundleShortVersionString` and increase `CFBundleVersion` in `Resources/Info.plist`. Keep the bundle ID and update public key unchanged. Write release notes, commit and check the Intel and Apple silicon jobs on `main`.
+2. In a clean checkout of that exact commit, run `./test.sh --vision` and `./build.sh`. The build verifies the unpacked app signature and both slices of the executable, Sparkle and its helpers. The first build fetches the pinned Sparkle distribution. The upstream license is included in the app resources.
+3. Set `CLIPT_SIGNING_KEY_FILE` to the path of the existing Sparkle Ed25519 key file, **not the key itself**. Keep the key and an encrypted backup outside version control. Run `./Scripts/prepare_release.sh`. This verifies the ZIP, signs it and the RSS feed, and checks both signatures against the app's public key. Ordinary builds and CI do not need this secret. A new key would not be trusted by existing installations.
+4. Create a GitHub Release targeting the tested commit, tag `v<CFBundleShortVersionString>`. Upload `dist/Clipt-macOS-universal.zip`, `dist/SHA256SUMS` and `dist/appcast.xml` **together**. Publish it as the latest stable release. Do not edit the signed XML, replace the ZIP or publish a newer stable release missing the feed. A CI artifact is not a Release.
+5. Download the three public assets via `releases/latest/download/`. Compare them with the local files, run `shasum -a 256 -c SHA256SUMS` in their directory, and from the repository root run `xcrun swift Scripts/verify_update.swift /path/to/Clipt-macOS-universal.zip /path/to/appcast.xml`. Test installation from an older supported release on a separate test Mac before claiming an end-to-end upgrade.
+
+Sparkle update signatures authenticate update downloads. They do not replace Apple Developer ID signing or notarization. Version 1.0 has no updater; users must manually install 1.5 once.
